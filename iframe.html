@@ -1,0 +1,1622 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>AdGuard iframe cosmetic filtering check</title>
+<script>
+/*
+  The same file is used for both roles:
+  - iframe.html                 — the test dashboard
+  - iframe.html?frame=<name>    — a same-origin child document rendered inside an iframe
+
+  This early script selects the role before the body is parsed/painted.
+*/
+(function () {
+  'use strict';
+  var frame = new URLSearchParams(location.search).get('frame');
+  document.documentElement.setAttribute('data-mode', frame ? 'frame' : 'dashboard');
+  if (frame) {
+    document.documentElement.setAttribute('data-frame-requested', frame);
+  }
+})();
+</script>
+<style>
+  :root {
+    --bg: #f4f6f9;
+    --card: #ffffff;
+    --border: #e3e8ef;
+    --text: #1c2430;
+    --muted: #5b6673;
+    --accent: #2563eb;
+    --ok-bg: #e6f6ec; --ok-fg: #0f7a3d;
+    --off-bg: #eef1f5; --off-fg: #5b6673;
+    --warn-bg: #fdf3e3; --warn-fg: #a15c07;
+    --err-bg: #fdeaea; --err-fg: #b42318;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 24px 16px 48px;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    background: var(--bg); color: var(--text);
+    line-height: 1.5;
+  }
+  .container { max-width: 960px; margin: 0 auto; }
+  header h1 { margin: 0 0 4px; font-size: 1.6rem; }
+  header p { margin: 0 0 8px; color: var(--muted); font-size: 0.95rem; }
+  header p.links { font-size: 0.82rem; }
+  header a { color: var(--accent); }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 20px;
+    margin: 0 0 16px;
+    box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04);
+  }
+  .card h2 { margin: 0 0 4px; font-size: 1.05rem; }
+  .card .sub { margin: 0 0 14px; color: var(--muted); font-size: 0.85rem; }
+  .verdict {
+    display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+    padding: 14px 16px; border-radius: 10px;
+    background: #fbfcfe; border: 1px solid var(--border);
+    margin-top: 14px;
+  }
+  .verdict .title { font-weight: 700; font-size: 1.02rem; }
+  .verdict .hint { color: var(--muted); font-size: 0.85rem; }
+  .badge {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 4px 10px; border-radius: 999px;
+    font-size: 0.8rem; font-weight: 600; white-space: nowrap;
+  }
+  .badge::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+  .badge.ok  { background: var(--ok-bg);  color: var(--ok-fg); }
+  .badge.off { background: var(--off-bg); color: var(--off-fg); }
+  .badge.warn{ background: var(--warn-bg); color: var(--warn-fg); }
+  .badge.err { background: var(--err-bg); color: var(--err-fg); }
+  button {
+    font: inherit; font-size: 0.9rem; font-weight: 600;
+    color: #fff; background: var(--accent);
+    border: 0; border-radius: 8px; padding: 9px 16px; cursor: pointer;
+  }
+  button:hover { filter: brightness(1.06); }
+  button:disabled { opacity: 0.55; cursor: default; }
+  button.ghost {
+    color: var(--text); background: transparent;
+    border: 1px solid var(--border); font-weight: 500;
+  }
+  .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .status { font-size: 0.85rem; color: var(--muted); min-height: 1.2em; }
+  .status.err { color: var(--err-fg); }
+  .status.ok { color: var(--ok-fg); }
+  table { width: 100%; border-collapse: collapse; margin-top: 14px; font-size: 0.88rem; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid #eef1f5; vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.04em; }
+  td code, .mono { font-family: ui-monospace, "Cascadia Code", Consolas, Menlo, monospace; font-size: 0.85em; }
+  td .note { display: block; color: var(--muted); font-size: 0.78rem; margin-top: 2px; }
+  td.details { font-size: 0.82rem; color: var(--text); word-break: break-word; }
+  .raw {
+    margin-top: 10px;
+    background: #f6f8fb;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px 12px;
+    font-family: ui-monospace, "Cascadia Code", Consolas, "SF Mono", Menlo, monospace;
+    font-size: 13px;
+    overflow-wrap: anywhere;
+  }
+  .raw .lbl { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; }
+  details { margin-top: 12px; }
+  summary { cursor: pointer; color: var(--muted); font-size: 0.85rem; }
+  pre {
+    background: #10151d; color: #d8e0ea;
+    border-radius: 10px; padding: 14px 16px;
+    font-size: 0.78rem; overflow-x: auto;
+    margin: 10px 0 0;
+  }
+  .note { color: var(--muted); font-size: 0.8rem; margin-top: 10px; }
+  .hl { background: #fdf3e3; border: 1px solid #f0d9b0; border-radius: 8px; padding: 10px 12px; font-size: 0.85rem; margin-top: 12px; }
+  .ok-box { background: #e6f6ec; border: 1px solid #bfe3cc; border-radius: 8px; padding: 10px 12px; font-size: 0.85rem; margin-top: 12px; }
+  .err-box { background: #fdeaea; border: 1px solid #f3c6c6; border-radius: 8px; padding: 10px 12px; font-size: 0.85rem; margin-top: 12px; }
+  .hidden { display: none; }
+  footer { text-align: center; color: var(--muted); font-size: 0.8rem; margin-top: 8px; }
+  ul.manual { margin: 8px 0 0; padding-left: 20px; font-size: 0.88rem; }
+  ul.manual li { margin-bottom: 8px; }
+  ul.manual code { font-family: ui-monospace, "Cascadia Code", Consolas, Menlo, monospace; font-size: 0.85em; }
+
+  /* Ad decoys and the visible control element. */
+  .decoy {
+    border: 1px dashed #93c5fd;
+    background: #eff6ff;
+    color: #1d4ed8;
+    border-radius: 6px;
+    padding: 4px 8px;
+    margin: 4px 0;
+    font-size: 12px;
+    line-height: 1.35;
+    min-height: 22px;
+  }
+  .control {
+    border: 1px solid #86efac;
+    background: #f0fdf4;
+    color: #166534;
+    border-radius: 6px;
+    padding: 5px 8px;
+    margin: 6px 0;
+    font-size: 12px;
+  }
+
+  /* Frame preview area. */
+  .frames-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(270px, 1fr));
+    gap: 12px;
+  }
+  .frame-tile {
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    overflow: hidden;
+    background: #fff;
+  }
+  .frame-tile .frame-title {
+    font-size: 0.76rem;
+    color: var(--muted);
+    padding: 6px 10px;
+    border-bottom: 1px solid var(--border);
+    background: #fbfcfe;
+  }
+  .frame-tile iframe {
+    display: block;
+    width: 100%;
+    height: 130px;
+    border: 0;
+    background: #fff;
+  }
+
+  /* Offscreen area for short-lived frames. */
+  #churn-zone {
+    position: fixed;
+    left: -10000px;
+    top: 0;
+    width: 10px;
+    height: 10px;
+    overflow: hidden;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  /* Child (iframe) document. */
+  html[data-mode="frame"] #dashboard { display: none; }
+  html:not([data-mode="frame"]) #child-root { display: none; }
+  html[data-mode="frame"] body {
+    padding: 0;
+    background: #fff;
+  }
+  #child-root {
+    padding: 8px 10px;
+    font-size: 12px;
+  }
+  .child-label {
+    font-size: 11px;
+    color: #5b6673;
+    margin-bottom: 4px;
+    font-family: ui-monospace, "Cascadia Code", Consolas, Menlo, monospace;
+  }
+  html[data-mode="frame"] #child-nested iframe {
+    display: block;
+    width: 100%;
+    height: 82px;
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    margin-top: 6px;
+    background: #fff;
+  }
+  @media (max-width: 620px) {
+    header h1 { font-size: 1.3rem; }
+    .card { padding: 16px; }
+  }
+</style>
+</head>
+<body>
+
+<!-- ============================ DASHBOARD ============================ -->
+<div id="dashboard" class="container">
+  <header>
+    <h1>AdGuard iframe cosmetic filtering check</h1>
+    <p>
+      Verifies that element hiding inside iframes still works with the Firefox MV2 fix from
+      <b>AdGuardBrowserExtension PR #325</b> and <b>ext-tsurlfilter PR #296</b> — including
+      frames removed during load and many completed requests.
+    </p>
+    <p class="links">
+      <a href="https://github.com/AdGuardSoftwareLimited/browser-extension/pull/325" target="_blank" rel="noopener">browser-extension#325</a>
+      ·
+      <a href="https://github.com/AdGuardSoftwareLimited/ext-tsurlfilter/pull/296" target="_blank" rel="noopener">ext-tsurlfilter#296</a>
+    </p>
+  </header>
+
+  <div id="protocol-warning" class="err-box hidden">
+    <b>This page is opened from <code>file://</code>.</b>
+    AdGuard cosmetic/network filtering may be disabled on local file URLs by default, so the checks
+    can stay inactive. Serve this folder over HTTP instead, for example:
+    <div class="raw"><span class="lbl">Command</span><br>python -m http.server 8000</div>
+    then open <code>http://localhost:8000/iframe.html</code>.
+  </div>
+
+  <div id="engine-note" class="hl hidden"></div>
+
+  <section class="card">
+    <h2>Summary</h2>
+    <p class="sub">All checks run automatically on load. Each frame is a same-origin document of this page (<code>iframe.html?frame=…</code>), so hiding is verified by reading <code>getComputedStyle()</code> inside the frame.</p>
+    <div class="row">
+      <button id="run-btn">Run checks</button>
+      <span id="run-status" class="status">Starting…</span>
+      <span id="last-checked" class="status"></span>
+    </div>
+
+    <div id="verdict-box" class="verdict">
+      <span id="verdict-badge" class="badge off">Checking…</span>
+      <div>
+        <div id="verdict-title" class="title">—</div>
+        <div id="verdict-hint" class="hint">—</div>
+      </div>
+    </div>
+
+    <div id="baseline-warning" class="err-box hidden"></div>
+  </section>
+
+  <section class="card">
+    <h2>Checks</h2>
+    <p class="sub">
+      Frame checks compare against the same decoy selectors that are hidden in the main frame, so a
+      reduced filter set does not produce false failures. Only decoys hidden by the active filters on
+      this site are required inside frames.
+    </p>
+
+    <table>
+      <thead>
+        <tr>
+          <th style="width:22%">Check</th>
+          <th style="width:28%">What it covers</th>
+          <th style="width:11%">Result</th>
+          <th style="width:39%">Details</th>
+        </tr>
+      </thead>
+      <tbody id="checks"></tbody>
+    </table>
+
+    <details>
+      <summary>Raw results (JSON)</summary>
+      <pre id="raw-results">—</pre>
+    </details>
+  </section>
+
+  <section class="card">
+    <h2>Main frame baseline</h2>
+    <p class="sub">
+      These ad-marker elements are in the dashboard itself. AdGuard Base contains generic cosmetic
+      rules for them (<code>ins.adsbygoogle[data-ad-slot]</code>, <code>.ad-slot</code>,
+      <code>.ad-wrapper</code>, <code>.textad</code>, <code>.ad-rect</code>,
+      <code>.ads-rect</code>, <code>.ad-lb</code>, <code>.ad-space</code>). Hidden decoys define the
+      active baseline for all frame checks.
+    </p>
+    <div id="main-decoys"></div>
+    <div id="main-control" class="control" data-control="1">Main frame control — must stay visible.</div>
+  </section>
+
+  <section class="card">
+    <h2>Test frames (visual preview)</h2>
+    <p class="sub">
+      Blue dashed blocks are ad decoys. With working element hiding they disappear and only the
+      green control line remains inside each frame.
+    </p>
+    <div class="frames-grid" id="frames-grid">
+      <div class="frame-tile" data-static="1">
+        <div class="frame-title">Static iframe — loaded with the page</div>
+        <iframe id="frame-static" src="?frame=static" title="Static iframe test"></iframe>
+      </div>
+    </div>
+    <p class="note">
+      A frame can look mostly empty once its decoys are hidden — that is the expected result. If the
+      main frame baseline shows nothing hidden, enable AdGuard Base / check that this site is not
+      excluded, then run the checks again.
+    </p>
+  </section>
+
+  <section class="card">
+    <h2>Manual checks for Firefox MV2</h2>
+    <p class="sub">These parts of the PR affect the background process and Firefox event page, so they cannot be measured from page JavaScript.</p>
+    <ul class="manual">
+      <li>
+        Open <b><code>about:processes</code></b> while the <b>Removed frames (churn)</b> and
+        <b>Request burst</b> checks run and for a few seconds after. The <b>Extensions</b> process
+        CPU should stay low: with the fix, cosmetic CSS is injected once per frame document, retries
+        stop for removed frames, and completed non-subdocument requests do not trigger cosmetic
+        injection. Before the fix, hundreds of full CSS <code>insertCSS</code> calls were made.
+      </li>
+      <li>
+        Open <b><code>about:debugging</code> → This Firefox → AdGuard → Inspect → Console</b> and
+        leave this page idle for ~30–60 s. The keep-alive fix should keep
+        <code>[ext.Engine.start]</code> to one start (not repeated every ~16 s when
+        <code>extensions.background.idle.timeout</code> is set to <code>15000</code> in
+        <code>about:config</code>), with no <code>ConnectionHandler.handleConnection</code> errors
+        about keep-alive messages without a payload.
+      </li>
+      <li>
+        In the extension <b>Filtering log</b>, confirm the iframe subdocument requests are logged
+        normally and that filtering works as expected on a real site with iframes (for example
+        hh.ru) in addition to this local page.
+      </li>
+    </ul>
+  </section>
+
+  <section class="card">
+    <div class="row">
+      <button id="copy-btn" class="ghost">Copy report as JSON</button>
+      <span id="copy-status" class="status"></span>
+    </div>
+  </section>
+
+  <footer>Runs entirely in your browser. Child docs are same-origin copies of this file loaded through <code>?frame=</code>.</footer>
+</div>
+
+<!-- ============================ CHILD (iframe) DOC ============================ -->
+<div id="child-root">
+  <div id="child-label" class="child-label">frame</div>
+  <div id="child-decoys"></div>
+  <div id="child-control" class="control" data-control="1">Frame control content — must stay visible.</div>
+  <div id="child-nested"></div>
+</div>
+
+<!-- Offscreen host for short-lived frames. -->
+<div id="churn-zone" aria-hidden="true"></div>
+
+<noscript>
+  <div class="container"><div class="err-box">JavaScript is disabled, so the checks cannot run.</div></div>
+</noscript>
+
+<script>
+(function () {
+  'use strict';
+
+  const $ = (id) => document.getElementById(id);
+
+  // Selectors that exist as generic cosmetic rules in AdGuard Base.
+  const DECOYS = [
+    {
+      id: 'adsbygoogle',
+      tag: 'ins',
+      className: 'adsbygoogle',
+      attrs: {
+        'data-ad-slot': '1234567890',
+        'data-ad-client': 'ca-pub-1234567890123456'
+      },
+      label: 'ins.adsbygoogle[data-ad-slot]'
+    },
+    { id: 'ad-slot', tag: 'div', className: 'ad-slot', label: 'div.ad-slot' },
+    { id: 'ad-wrapper', tag: 'div', className: 'ad-wrapper', label: 'div.ad-wrapper' },
+    { id: 'textad', tag: 'div', className: 'textad', label: 'div.textad' },
+    { id: 'ad-rect', tag: 'div', className: 'ad-rect', label: 'div.ad-rect' },
+    { id: 'ads-rect', tag: 'div', className: 'ads-rect', label: 'div.ads-rect' },
+    { id: 'ad-lb', tag: 'div', className: 'ad-lb', label: 'div.ad-lb' },
+    { id: 'ad-space', tag: 'div', className: 'ad-space', label: 'div.ad-space' }
+  ];
+
+  const IS_FRAME = document.documentElement.getAttribute('data-mode') === 'frame';
+
+  function buildDecoys(container) {
+    container.innerHTML = '';
+    for (const d of DECOYS) {
+      const el = document.createElement(d.tag);
+      el.className = d.className + ' decoy';
+      if (d.attrs) {
+        for (const key of Object.keys(d.attrs)) {
+          el.setAttribute(key, d.attrs[key]);
+        }
+      }
+      el.setAttribute('data-decoy', d.id);
+      el.textContent = 'AD DECOY — ' + d.label;
+      container.appendChild(el);
+    }
+  }
+
+  function frameUrl(params) {
+    const u = new URL(location.href);
+    u.search = '';
+    u.hash = '';
+    for (const key of Object.keys(params)) {
+      u.searchParams.set(key, String(params[key]));
+    }
+    return u.href;
+  }
+
+  // =====================================================================
+  // CHILD MODE
+  // =====================================================================
+  if (IS_FRAME) {
+    initChild();
+    return;
+  }
+
+  function initChild() {
+    const params = new URLSearchParams(location.search);
+    const name = params.get('frame') || 'child';
+    const depth = Number(params.get('depth') || 1);
+    const delay = Number(params.get('delay') || 0);
+
+    document.documentElement.setAttribute('data-frame-name', name);
+    document.title = 'frame: ' + name;
+
+    const label = $('child-label');
+    label.textContent = 'frame "' + name + '" · depth ' + depth + ' · ' + location.pathname + location.search;
+
+    const decoys = $('child-decoys');
+
+    // "late" frames add their decoys after a delay, so the CSS that was
+    // injected once on the subdocument request must still hide new nodes.
+    if (name === 'late') {
+      setTimeout(() => {
+        if (!decoys.querySelector('[data-decoy]')) {
+          buildDecoys(decoys);
+        }
+      }, delay > 0 ? delay : 800);
+    } else {
+      buildDecoys(decoys);
+    }
+
+    // "outer" frames host another same-origin frame to test nesting.
+    if (name === 'outer') {
+      const nested = document.createElement('iframe');
+      nested.src = frameUrl({ frame: 'inner', depth: depth + 1 });
+      nested.title = 'Nested iframe test';
+      $('child-nested').appendChild(nested);
+    }
+
+    // A fresh id per document lets the parent detect reload/navigation.
+    window.__frameInstance = name + '-' + Date.now() + '-' + Math.random().toString(36).slice(2);
+    document.documentElement.setAttribute('data-frame-ready', '1');
+  }
+
+  // =====================================================================
+  // DASHBOARD MODE
+  // =====================================================================
+
+  const CHECK_DEFS = [
+    {
+      id: 'main',
+      title: 'Main frame baseline',
+      covers: 'Generic cosmetic rules hide ad decoys in the top document; proves filtering is active on this site.'
+    },
+    {
+      id: 'static',
+      title: 'Static iframe',
+      covers: 'Iframe present in the page markup. Covers cosmetic injection triggered by a subdocument request.'
+    },
+    {
+      id: 'dynamic',
+      title: 'Dynamic iframe',
+      covers: 'Iframe appended by script after load. The new frame document must receive cosmetics.'
+    },
+    {
+      id: 'nested',
+      title: 'Nested iframe',
+      covers: 'Iframe inside an iframe. Both the outer and inner child documents must hide decoys.'
+    },
+    {
+      id: 'late',
+      title: 'Late-added content',
+      covers: 'Decoys inserted ~800 ms after the iframe loaded. The CSS injected once must still hide them.'
+    },
+    {
+      id: 'reload',
+      title: 'Iframe reload & navigation',
+      covers: 'Reloading the same URL and navigating to a new URL create new documents; hiding must be applied again.'
+    },
+    {
+      id: 'churn',
+      title: 'Removed frames (churn)',
+      covers: 'Short-lived iframes removed during load. Retries must stop for gone frames and filtering must keep working afterwards.'
+    },
+    {
+      id: 'burst',
+      title: 'Request burst',
+      covers: 'Many completed same-origin requests. Non-subdocument completions must not break cosmetic injection in frames.'
+    }
+  ];
+
+  const STATUS_STYLE = {
+    pending: { tone: 'off', label: 'Pending' },
+    running: { tone: 'off', label: 'Running…' },
+    pass: { tone: 'ok', label: 'Pass' },
+    fail: { tone: 'err', label: 'Fail' },
+    warn: { tone: 'warn', label: 'Warning' },
+    skip: { tone: 'off', label: 'Skipped' }
+  };
+
+  const state = {
+    checks: {},
+    expectedIds: [],
+    baselineActive: false,
+    running: false,
+    runToken: 0,
+    errors: [],
+    raw: null
+  };
+
+  const mainDecoys = $('main-decoys');
+  const mainControl = $('main-control');
+  const staticFrame = $('frame-static');
+  const framesGrid = $('frames-grid');
+  const churnZone = $('churn-zone');
+
+  function nowIso() {
+    return new Date().toISOString();
+  }
+
+  function sleep(ms) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+
+  function waitFor(predicate, timeoutMs, intervalMs) {
+    const step = intervalMs || 50;
+    const start = performance.now();
+    return new Promise((resolve) => {
+      const check = () => {
+        let value = false;
+        try { value = predicate(); } catch (e) { value = false; }
+        const elapsed = performance.now() - start;
+        if (value) {
+          resolve({ ok: true, value: value, elapsed: elapsed });
+          return;
+        }
+        if (elapsed >= timeoutMs) {
+          resolve({ ok: false, value: null, elapsed: elapsed });
+          return;
+        }
+        setTimeout(check, step);
+      };
+      check();
+    });
+  }
+
+  function setProgress(text) {
+    const el = $('run-status');
+    el.textContent = text;
+    el.className = 'status';
+  }
+
+  function setCheck(id, status, details, raw) {
+    state.checks[id] = { status: status, details: details || '—' };
+    if (state.raw) {
+      state.raw.scenarios[id] = raw !== undefined ? raw : null;
+    }
+    renderChecks();
+    renderRaw();
+  }
+
+  function updateCheck(id, status, details, raw) {
+    setCheck(id, status, details, raw);
+  }
+
+  function renderChecks() {
+    const tbody = $('checks');
+    tbody.innerHTML = '';
+    for (const def of CHECK_DEFS) {
+      const res = state.checks[def.id] || { status: 'pending', details: '—' };
+      const tr = document.createElement('tr');
+
+      const tdTitle = document.createElement('td');
+      const strong = document.createElement('b');
+      strong.textContent = def.title;
+      tdTitle.appendChild(strong);
+
+      const tdCovers = document.createElement('td');
+      const note = document.createElement('span');
+      note.className = 'note';
+      note.textContent = def.covers;
+      tdCovers.appendChild(note);
+
+      const tdResult = document.createElement('td');
+      const style = STATUS_STYLE[res.status] || STATUS_STYLE.pending;
+      const badge = document.createElement('span');
+      badge.className = 'badge ' + style.tone;
+      badge.textContent = style.label;
+      tdResult.appendChild(badge);
+
+      const tdDetails = document.createElement('td');
+      tdDetails.className = 'details';
+      tdDetails.textContent = res.details;
+
+      tr.append(tdTitle, tdCovers, tdResult, tdDetails);
+      tbody.appendChild(tr);
+    }
+  }
+
+  function renderRaw() {
+    $('raw-results').textContent = JSON.stringify(state.raw || {}, null, 2);
+  }
+
+  function describeInspect(info, expectedIds, elapsed) {
+    const hiddenIds = info.items.filter((i) => i.hidden).map((i) => i.id);
+    let text;
+    if (expectedIds.length) {
+      const activeHidden = expectedIds.filter((id) => hiddenIds.includes(id)).length;
+      text = activeHidden + '/' + expectedIds.length + ' active decoys hidden';
+      if (info.hidden > activeHidden) {
+        text += ' (' + info.hidden + '/' + info.total + ' total)';
+      }
+    } else {
+      text = info.hidden + '/' + info.total + ' decoys hidden';
+    }
+    if (typeof elapsed === 'number') {
+      text += ' · ' + Math.round(elapsed) + ' ms';
+    }
+    text += ' · control ' + (info.controlVisible ? 'visible' : 'HIDDEN');
+    if (typeof info.styleSheets === 'number') {
+      text += ' · stylesheets ' + info.styleSheets;
+    }
+    return text;
+  }
+
+  function inspect(scopeEl, controlEl, doc) {
+    const win = doc && doc.defaultView;
+    if (!scopeEl || !win) {
+      return {
+        total: 0,
+        hidden: 0,
+        items: [],
+        controlVisible: false,
+        styleSheets: null
+      };
+    }
+    const items = Array.from(scopeEl.querySelectorAll('[data-decoy]')).map((el) => {
+      const cs = win.getComputedStyle(el);
+      const hidden = cs.display === 'none'
+        || cs.visibility === 'hidden'
+        || parseFloat(cs.opacity || '1') === 0;
+      return {
+        id: el.getAttribute('data-decoy'),
+        hidden: hidden,
+        display: cs.display,
+        visibility: cs.visibility
+      };
+    });
+    let controlVisible = false;
+    if (controlEl) {
+      const cs = win.getComputedStyle(controlEl);
+      controlVisible = cs.display !== 'none'
+        && cs.visibility !== 'hidden'
+        && parseFloat(cs.opacity || '1') !== 0
+        && controlEl.getClientRects().length > 0;
+    }
+    let styleSheets = null;
+    try { styleSheets = doc.styleSheets.length; } catch (e) { /* ignore */ }
+    return {
+      total: items.length,
+      hidden: items.filter((i) => i.hidden).length,
+      items: items,
+      controlVisible: controlVisible,
+      styleSheets: styleSheets
+    };
+  }
+
+  function inspectChild(doc) {
+    if (!doc) {
+      return { total: 0, hidden: 0, items: [], controlVisible: false, styleSheets: null };
+    }
+    return inspect(
+      doc.getElementById('child-decoys'),
+      doc.getElementById('child-control'),
+      doc
+    );
+  }
+
+  async function waitHidden(doc, expectedIds, timeoutMs) {
+    const start = performance.now();
+    let lastInfo = null;
+    const res = await waitFor(() => {
+      const info = inspectChild(doc);
+      lastInfo = info;
+      if (!info.total || !info.controlVisible) {
+        return false;
+      }
+      if (!expectedIds.length) {
+        return true;
+      }
+      const hiddenIds = new Set(info.items.filter((i) => i.hidden).map((i) => i.id));
+      return expectedIds.every((id) => hiddenIds.has(id));
+    }, timeoutMs, 50);
+
+    const info = lastInfo || inspectChild(doc);
+    const hiddenIds = new Set(info.items.filter((i) => i.hidden).map((i) => i.id));
+    const missingSelectors = expectedIds.filter((id) => !hiddenIds.has(id));
+    const ok = res.ok && info.total > 0 && info.controlVisible
+      && (expectedIds.length ? missingSelectors.length === 0 : true);
+
+    return {
+      ok: ok,
+      elapsed: Math.round(performance.now() - start),
+      hidden: info.hidden,
+      total: info.total,
+      items: info.items,
+      controlVisible: info.controlVisible,
+      styleSheets: info.styleSheets,
+      missingSelectors: missingSelectors
+    };
+  }
+
+  function judgeFrame(res) {
+    if (!state.expectedIds.length) {
+      return { status: 'warn', note: 'baseline inactive — cannot judge' };
+    }
+    if (res.ok) {
+      return { status: 'pass', note: '' };
+    }
+    const parts = [];
+    if (!res.total) parts.push('no decoys found');
+    if (res.missingSelectors && res.missingSelectors.length) {
+      parts.push('not hidden: ' + res.missingSelectors.join(', '));
+    }
+    if (!res.controlVisible) parts.push('control hidden');
+    if (!parts.length) parts.push('hiding was not applied in time');
+    return { status: 'fail', note: parts.join('; ') };
+  }
+
+  function docOf(iframe) {
+    try {
+      if (!iframe || !iframe.isConnected) return null;
+      const doc = iframe.contentDocument;
+      if (!doc || !doc.documentElement) return null;
+      if (doc.documentElement.getAttribute('data-mode') !== 'frame') return null;
+      return doc;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function docName(doc) {
+    try {
+      return doc.documentElement.getAttribute('data-frame-name') || '';
+    } catch (e) {
+      return '';
+    }
+  }
+
+  function waitForChild(iframe, name, timeoutMs) {
+    return waitFor(() => {
+      const doc = docOf(iframe);
+      if (!doc) return null;
+      if (doc.documentElement.getAttribute('data-frame-ready') !== '1') return null;
+      if (name && docName(doc) !== name) return null;
+      return doc;
+    }, timeoutMs || 5000, 50);
+  }
+
+  function addPreviewFrame(id, params, title) {
+    const tile = document.createElement('div');
+    tile.className = 'frame-tile';
+    tile.setAttribute('data-generated', '1');
+
+    const head = document.createElement('div');
+    head.className = 'frame-title';
+    head.textContent = title;
+
+    const iframe = document.createElement('iframe');
+    iframe.id = id;
+    iframe.title = title;
+    iframe.src = frameUrl(params);
+
+    tile.append(head, iframe);
+    framesGrid.appendChild(tile);
+    return iframe;
+  }
+
+  function cleanupGeneratedFrames() {
+    for (const tile of Array.from(framesGrid.querySelectorAll('[data-generated="1"]'))) {
+      tile.remove();
+    }
+    for (const node of Array.from(churnZone.querySelectorAll('iframe'))) {
+      node.remove();
+    }
+  }
+
+  function startLagMonitor() {
+    const interval = 20;
+    let last = performance.now();
+    let maxLag = 0;
+    let ticks = 0;
+    const timer = setInterval(() => {
+      const now = performance.now();
+      const lag = now - last - interval;
+      if (lag > maxLag) maxLag = lag;
+      last = now;
+      ticks++;
+    }, interval);
+    return {
+      stop: function () {
+        clearInterval(timer);
+        return { maxLag: Math.round(maxLag), ticks: ticks };
+      }
+    };
+  }
+
+  // ---------------------------------------------------------------------
+  // Scenario: main frame baseline
+  // ---------------------------------------------------------------------
+  async function runMain() {
+    updateCheck('main', 'running', 'Waiting for element hiding in the main document…');
+    const res = await waitFor(() => {
+      const info = inspect(mainDecoys, mainControl, document);
+      return info.total > 0 && (info.hidden > 0 || !info.controlVisible) ? info : false;
+    }, 4000, 50);
+    // Give the stylesheet a moment to settle if multiple rules are applied.
+    await sleep(120);
+
+    const info = inspect(mainDecoys, mainControl, document);
+    const hiddenIds = info.items.filter((i) => i.hidden).map((i) => i.id);
+    state.expectedIds = hiddenIds;
+    state.baselineActive = hiddenIds.length > 0 && info.controlVisible;
+
+    const warning = $('baseline-warning');
+    if (!state.baselineActive) {
+      warning.classList.remove('hidden');
+      warning.innerHTML = info.controlVisible
+        ? '<b>Element hiding is not active on this page.</b> None of the generic ad decoys were hidden in the main frame. Enable AdGuard Base (or another list with generic cosmetic rules), make sure this site is not excluded, and reload. Frame checks report warnings instead of false failures.'
+        : '<b>The main frame control element is hidden too.</b> Some rule hides <code>.control</code>; results cannot be judged reliably.';
+    } else {
+      warning.classList.add('hidden');
+      warning.innerHTML = '';
+    }
+
+    const details = info.hidden + '/' + info.total + ' decoys hidden'
+      + (info.hidden < info.total
+        ? ' (' + (info.total - info.hidden) + ' selectors not covered by active filters)'
+        : '')
+      + ' · control ' + (info.controlVisible ? 'visible' : 'HIDDEN')
+      + ' · ' + Math.round(res.elapsed) + ' ms';
+
+    const raw = {
+      url: location.href,
+      elapsedMs: Math.round(res.elapsed),
+      hidden: info.hidden,
+      total: info.total,
+      expectedHiddenIds: hiddenIds,
+      controlVisible: info.controlVisible,
+      items: info.items
+    };
+
+    if (state.baselineActive) {
+      updateCheck('main', 'pass', details, raw);
+    } else {
+      updateCheck('main', 'warn', details + ' — baseline inactive', raw);
+    }
+  }
+
+  // ---------------------------------------------------------------------
+  // Scenario: static iframe
+  // ---------------------------------------------------------------------
+  async function runStatic() {
+    updateCheck('static', 'running', 'Waiting for the static iframe…');
+    const loaded = await waitForChild(staticFrame, 'static', 5000);
+    if (!loaded.ok) {
+      const details = 'static iframe document did not become ready within 5 s';
+      updateCheck('static', state.expectedIds.length ? 'fail' : 'warn', details, { url: staticFrame.src });
+      return;
+    }
+    const doc = loaded.value;
+    const res = await waitHidden(doc, state.expectedIds, 4000);
+    const verdict = judgeFrame(res);
+    const details = describeInspect(res, state.expectedIds, res.elapsed)
+      + (verdict.note ? ' — ' + verdict.note : '');
+    updateCheck('static', verdict.status, details, {
+      frameUrl: doc.location.href,
+      elapsedToHiddenMs: res.elapsed,
+      hidden: res.hidden,
+      total: res.total,
+      controlVisible: res.controlVisible,
+      styleSheets: res.styleSheets,
+      missingSelectors: res.missingSelectors,
+      items: res.items
+    });
+  }
+
+  // ---------------------------------------------------------------------
+  // Scenario: dynamic iframe
+  // ---------------------------------------------------------------------
+  async function runDynamic() {
+    updateCheck('dynamic', 'running', 'Creating a dynamic iframe…');
+    const iframe = addPreviewFrame('frame-dynamic', { frame: 'dynamic' }, 'Dynamic iframe — appended after load');
+    const loaded = await waitForChild(iframe, 'dynamic', 5000);
+    if (!loaded.ok) {
+      const details = 'dynamic iframe did not become ready within 5 s';
+      updateCheck('dynamic', state.expectedIds.length ? 'fail' : 'warn', details, { frameUrl: iframe.src });
+      return;
+    }
+    const doc = loaded.value;
+    const res = await waitHidden(doc, state.expectedIds, 4000);
+    const verdict = judgeFrame(res);
+    const details = describeInspect(res, state.expectedIds, res.elapsed)
+      + (verdict.note ? ' — ' + verdict.note : '');
+    updateCheck('dynamic', verdict.status, details, {
+      frameUrl: doc.location.href,
+      elapsedToHiddenMs: res.elapsed,
+      hidden: res.hidden,
+      total: res.total,
+      controlVisible: res.controlVisible,
+      styleSheets: res.styleSheets,
+      missingSelectors: res.missingSelectors,
+      items: res.items
+    });
+  }
+
+  // ---------------------------------------------------------------------
+  // Scenario: nested iframe
+  // ---------------------------------------------------------------------
+  async function runNested() {
+    updateCheck('nested', 'running', 'Creating outer → inner iframe…');
+    const outerFrame = addPreviewFrame('frame-nested', { frame: 'outer', depth: 1 }, 'Nested iframe — outer → inner');
+    const outerLoaded = await waitForChild(outerFrame, 'outer', 5000);
+    if (!outerLoaded.ok) {
+      const details = 'outer iframe did not become ready within 5 s';
+      updateCheck('nested', state.expectedIds.length ? 'fail' : 'warn', details, { frameUrl: outerFrame.src });
+      return;
+    }
+    const outerDoc = outerLoaded.value;
+
+    const innerFound = await waitFor(() => {
+      const inner = outerDoc.querySelector('#child-nested iframe');
+      return inner || null;
+    }, 4000, 50);
+    if (!innerFound.ok) {
+      const details = 'inner iframe was not created by the outer frame';
+      updateCheck('nested', state.expectedIds.length ? 'fail' : 'warn', details, { frameUrl: outerFrame.src });
+      return;
+    }
+    const innerFrame = innerFound.value;
+    const innerLoaded = await waitForChild(innerFrame, 'inner', 5000);
+    if (!innerLoaded.ok) {
+      const details = 'inner iframe did not become ready within 5 s';
+      updateCheck('nested', state.expectedIds.length ? 'fail' : 'warn', details, { frameUrl: innerFrame.src });
+      return;
+    }
+    const innerDoc = innerLoaded.value;
+
+    const results = await Promise.all([
+      waitHidden(outerDoc, state.expectedIds, 4000),
+      waitHidden(innerDoc, state.expectedIds, 4000)
+    ]);
+    const outerRes = results[0];
+    const innerRes = results[1];
+
+    let status;
+    let note;
+    if (!state.expectedIds.length) {
+      status = 'warn';
+      note = 'baseline inactive — cannot judge';
+    } else if (outerRes.ok && innerRes.ok) {
+      status = 'pass';
+      note = '';
+    } else {
+      status = 'fail';
+      const parts = [];
+      if (!outerRes.ok) parts.push('outer: ' + judgeFrame(outerRes).note);
+      if (!innerRes.ok) parts.push('inner: ' + judgeFrame(innerRes).note);
+      note = parts.join('; ');
+    }
+
+    const details = 'outer: ' + describeInspect(outerRes, state.expectedIds, outerRes.elapsed)
+      + ' | inner: ' + describeInspect(innerRes, state.expectedIds, innerRes.elapsed)
+      + (note ? ' — ' + note : '');
+
+    updateCheck('nested', status, details, {
+      outer: {
+        frameUrl: outerDoc.location.href,
+        elapsedToHiddenMs: outerRes.elapsed,
+        hidden: outerRes.hidden,
+        total: outerRes.total,
+        controlVisible: outerRes.controlVisible,
+        missingSelectors: outerRes.missingSelectors
+      },
+      inner: {
+        frameUrl: innerDoc.location.href,
+        elapsedToHiddenMs: innerRes.elapsed,
+        hidden: innerRes.hidden,
+        total: innerRes.total,
+        controlVisible: innerRes.controlVisible,
+        missingSelectors: innerRes.missingSelectors
+      }
+    });
+  }
+
+  // ---------------------------------------------------------------------
+  // Scenario: late-added content
+  // ---------------------------------------------------------------------
+  async function runLate() {
+    updateCheck('late', 'running', 'Waiting ~800 ms for decoys to be inserted in the iframe…');
+    const iframe = addPreviewFrame('frame-late', { frame: 'late', delay: 800 }, 'Late-added content — decoys appear after 800 ms');
+    const loaded = await waitForChild(iframe, 'late', 5000);
+    if (!loaded.ok) {
+      const details = 'late iframe did not become ready within 5 s';
+      updateCheck('late', state.expectedIds.length ? 'fail' : 'warn', details, { frameUrl: iframe.src });
+      return;
+    }
+    const doc = loaded.value;
+    const appeared = await waitFor(() => {
+      try {
+        return doc.querySelectorAll('#child-decoys [data-decoy]').length > 0;
+      } catch (e) {
+        return false;
+      }
+    }, 4000, 50);
+    if (!appeared.ok) {
+      const details = 'late decoys never appeared inside the iframe';
+      updateCheck('late', state.expectedIds.length ? 'fail' : 'warn', details, { frameUrl: iframe.src });
+      return;
+    }
+
+    const res = await waitHidden(doc, state.expectedIds, 3000);
+    const verdict = judgeFrame(res);
+    const details = describeInspect(res, state.expectedIds, res.elapsed)
+      + ' · decoys appeared after ' + Math.round(appeared.elapsed + loaded.elapsed) + ' ms'
+      + (verdict.note ? ' — ' + verdict.note : '');
+
+    updateCheck('late', verdict.status, details, {
+      frameUrl: doc.location.href,
+      timeToDecoysMs: Math.round(appeared.elapsed + loaded.elapsed),
+      elapsedToHiddenMs: res.elapsed,
+      hidden: res.hidden,
+      total: res.total,
+      controlVisible: res.controlVisible,
+      styleSheets: res.styleSheets,
+      missingSelectors: res.missingSelectors,
+      items: res.items
+    });
+  }
+
+  // ---------------------------------------------------------------------
+  // Scenario: reload and navigation
+  // ---------------------------------------------------------------------
+  async function runReload() {
+    updateCheck('reload', 'running', 'Testing initial load, reload and navigation of the iframe…');
+    const iframe = addPreviewFrame('frame-reload', { frame: 'reload', phase: 1 }, 'Reload iframe — initial, reload, navigation');
+    const first = await waitForChild(iframe, 'reload', 5000);
+    if (!first.ok) {
+      const details = 'iframe (initial load) did not become ready within 5 s';
+      updateCheck('reload', state.expectedIds.length ? 'fail' : 'warn', details, { frameUrl: iframe.src });
+      return;
+    }
+    const doc1 = first.value;
+    const inst1 = doc1.defaultView && doc1.defaultView.__frameInstance;
+    const res1 = await waitHidden(doc1, state.expectedIds, 4000);
+
+    // Reload the same URL -> new document, new frame document.
+    try {
+      iframe.contentWindow.location.reload();
+    } catch (e) { /* handled by timeout below */ }
+    const second = await waitFor(() => {
+      const d = docOf(iframe);
+      if (!d) return null;
+      if (d.documentElement.getAttribute('data-frame-ready') !== '1') return null;
+      if (docName(d) !== 'reload') return null;
+      const inst = d.defaultView && d.defaultView.__frameInstance;
+      return inst && inst !== inst1 ? d : null;
+    }, 5000, 50);
+
+    if (!second.ok) {
+      const details = 'iframe did not reload within 5 s';
+      updateCheck('reload', state.expectedIds.length ? 'fail' : 'warn', details, {
+        initial: { elapsedToHiddenMs: res1.elapsed, hidden: res1.hidden }
+      });
+      return;
+    }
+    const doc2 = second.value;
+    const inst2 = doc2.defaultView && doc2.defaultView.__frameInstance;
+    const res2 = await waitHidden(doc2, state.expectedIds, 4000);
+
+    // Navigate to a different URL -> another new document.
+    iframe.src = frameUrl({ frame: 'reload', phase: 2 });
+    const third = await waitFor(() => {
+      const d = docOf(iframe);
+      if (!d) return null;
+      if (d.documentElement.getAttribute('data-frame-ready') !== '1') return null;
+      if (docName(d) !== 'reload') return null;
+      let search = '';
+      try { search = d.defaultView.location.search; } catch (e) { search = ''; }
+      if (search.indexOf('phase=2') === -1) return null;
+      const inst = d.defaultView && d.defaultView.__frameInstance;
+      return inst && inst !== inst2 ? d : null;
+    }, 5000, 50);
+
+    if (!third.ok) {
+      const details = 'iframe navigation to phase=2 did not complete within 5 s';
+      updateCheck('reload', state.expectedIds.length ? 'fail' : 'warn', details, {
+        initial: { elapsedToHiddenMs: res1.elapsed, hidden: res1.hidden },
+        reload: { elapsedToHiddenMs: res2.elapsed, hidden: res2.hidden }
+      });
+      return;
+    }
+    const doc3 = third.value;
+    const res3 = await waitHidden(doc3, state.expectedIds, 4000);
+
+    let status;
+    let note;
+    if (!state.expectedIds.length) {
+      status = 'warn';
+      note = 'baseline inactive — cannot judge';
+    } else if (res1.ok && res2.ok && res3.ok) {
+      status = 'pass';
+      note = '';
+    } else {
+      status = 'fail';
+      const parts = [];
+      if (!res1.ok) parts.push('initial: ' + judgeFrame(res1).note);
+      if (!res2.ok) parts.push('reload: ' + judgeFrame(res2).note);
+      if (!res3.ok) parts.push('navigation: ' + judgeFrame(res3).note);
+      note = parts.join('; ');
+    }
+
+    const details = 'initial: ' + describeInspect(res1, state.expectedIds, res1.elapsed)
+      + ' | reload: ' + describeInspect(res2, state.expectedIds, res2.elapsed)
+      + ' | navigation: ' + describeInspect(res3, state.expectedIds, res3.elapsed)
+      + (note ? ' — ' + note : '');
+
+    updateCheck('reload', status, details, {
+      initial: {
+        elapsedToHiddenMs: res1.elapsed,
+        hidden: res1.hidden,
+        total: res1.total,
+        missingSelectors: res1.missingSelectors
+      },
+      reload: {
+        elapsedToHiddenMs: res2.elapsed,
+        hidden: res2.hidden,
+        total: res2.total,
+        missingSelectors: res2.missingSelectors
+      },
+      navigation: {
+        elapsedToHiddenMs: res3.elapsed,
+        hidden: res3.hidden,
+        total: res3.total,
+        missingSelectors: res3.missingSelectors
+      }
+    });
+  }
+
+  // ---------------------------------------------------------------------
+  // Scenario: removed short-lived frames (churn)
+  // ---------------------------------------------------------------------
+  async function runChurn() {
+    updateCheck('churn', 'running', 'Creating and removing short-lived frames…');
+    const errorsBefore = state.errors.length;
+    const delays = [0, 5, 15, 30, 60, 120, 200];
+    const perDelay = 3;
+    const total = delays.length * perDelay;
+    const lag = startLagMonitor();
+    const started = performance.now();
+    let created = 0;
+    let removed = 0;
+    let loadEvents = 0;
+    const removals = [];
+
+    for (let i = 0; i < total; i++) {
+      const iframe = document.createElement('iframe');
+      iframe.setAttribute('aria-hidden', 'true');
+      iframe.tabIndex = -1;
+      iframe.src = frameUrl({ frame: 'churn', i: i, b: Date.now() });
+      iframe.addEventListener('load', () => { loadEvents++; }, { once: true });
+      churnZone.appendChild(iframe);
+      created++;
+      const delay = delays[i % delays.length];
+      removals.push(new Promise((resolve) => {
+        setTimeout(() => {
+          if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
+          removed++;
+          resolve();
+        }, delay);
+      }));
+      // Spread frame creation slightly so the browser actually starts loading them.
+      await sleep(12);
+    }
+
+    const createdElapsed = Math.round(performance.now() - started);
+    await Promise.all(removals);
+    // Let any retry timers from the background settle before checking again.
+    await sleep(800);
+    const lagStats = lag.stop();
+
+    // Verify that an existing frame is still hidden after the churn.
+    let staticStillHidden = null;
+    if (state.expectedIds.length) {
+      const staticDoc = docOf(staticFrame);
+      if (staticDoc) {
+        const info = inspectChild(staticDoc);
+        const hiddenIds = new Set(info.items.filter((i) => i.hidden).map((i) => i.id));
+        staticStillHidden = state.expectedIds.every((id) => hiddenIds.has(id)) && info.controlVisible;
+      }
+    }
+
+    // A new frame created after the churn must still be filtered.
+    const afterFrame = addPreviewFrame('frame-after-churn', { frame: 'after-churn' }, 'After churn — new iframe must still be filtered');
+    const afterLoaded = await waitForChild(afterFrame, 'after-churn', 5000);
+    let afterRes = null;
+    if (afterLoaded.ok) {
+      afterRes = await waitHidden(afterLoaded.value, state.expectedIds, 4000);
+    }
+
+    const errorsDelta = state.errors.length - errorsBefore;
+    let status;
+    let note;
+    if (!state.expectedIds.length) {
+      status = 'warn';
+      note = 'baseline inactive — cannot judge';
+    } else if (afterRes && afterRes.ok && staticStillHidden !== false && errorsDelta === 0) {
+      status = 'pass';
+      note = '';
+    } else {
+      status = 'fail';
+      const parts = [];
+      if (!afterRes) parts.push('after-churn iframe did not load');
+      else if (!afterRes.ok) parts.push('after-churn: ' + judgeFrame(afterRes).note);
+      if (staticStillHidden === false) parts.push('static iframe lost hiding after churn');
+      if (errorsDelta) parts.push(errorsDelta + ' page error(s) during churn');
+      note = parts.join('; ');
+    }
+
+    const afterText = afterRes
+      ? describeInspect(afterRes, state.expectedIds, afterRes.elapsed)
+      : 'after-churn frame did not become ready';
+    const lagText = lagStats.maxLag + ' ms';
+    const details = created + ' frames created, ' + removed + ' removed, ' + loadEvents + ' load events'
+      + ' · churn ' + createdElapsed + ' ms'
+      + ' · max event-loop lag ' + lagText
+      + ' · after-churn: ' + afterText
+      + ' · static still hidden: ' + (staticStillHidden === null ? 'n/a' : (staticStillHidden ? 'yes' : 'NO'))
+      + (note ? ' — ' + note : '');
+
+    updateCheck('churn', status, details, {
+      framesCreated: created,
+      framesRemoved: removed,
+      loadEvents: loadEvents,
+      churnElapsedMs: createdElapsed,
+      maxEventLoopLagMs: lagStats.maxLag,
+      staticStillHidden: staticStillHidden,
+      errorsDelta: errorsDelta,
+      afterChurn: afterRes ? {
+        elapsedToHiddenMs: afterRes.elapsed,
+        hidden: afterRes.hidden,
+        total: afterRes.total,
+        controlVisible: afterRes.controlVisible,
+        missingSelectors: afterRes.missingSelectors
+      } : null
+    });
+  }
+
+  // ---------------------------------------------------------------------
+  // Scenario: request burst
+  // ---------------------------------------------------------------------
+  async function runBurst() {
+    updateCheck('burst', 'running', 'Sending 52 completed requests…');
+    const errorsBefore = state.errors.length;
+    const staticDocBefore = docOf(staticFrame);
+    const styleSheetsBefore = staticDocBefore ? inspectChild(staticDocBefore).styleSheets : null;
+
+    const burstId = Date.now();
+    const fetchCount = 40;
+    const imageCount = 12;
+    const tasks = [];
+
+    for (let i = 0; i < fetchCount; i++) {
+      tasks.push(
+        fetch(frameUrl({ ping: i, burst: burstId }), {
+          cache: 'no-store',
+          credentials: 'omit'
+        }).then((r) => r.text()).catch(() => null)
+      );
+    }
+    for (let i = 0; i < imageCount; i++) {
+      tasks.push(new Promise((resolve) => {
+        const img = new Image();
+        img.onload = img.onerror = () => resolve(null);
+        img.src = frameUrl({ img: i, burst: burstId });
+      }));
+    }
+
+    const lag = startLagMonitor();
+    const started = performance.now();
+    await Promise.allSettled(tasks);
+    const burstElapsed = Math.round(performance.now() - started);
+    const lagStats = lag.stop();
+
+    const mainAfter = inspect(mainDecoys, mainControl, document);
+    const mainStillHidden = state.expectedIds.length
+      ? state.expectedIds.every((id) => {
+        const item = mainAfter.items.find((i) => i.id === id);
+        return item && item.hidden;
+      }) && mainAfter.controlVisible
+      : null;
+
+    const staticDocAfter = docOf(staticFrame);
+    const styleSheetsAfter = staticDocAfter ? inspectChild(staticDocAfter).styleSheets : null;
+
+    const afterFrame = addPreviewFrame('frame-after-burst', { frame: 'after-burst' }, 'After request burst — new iframe must still be filtered');
+    const afterLoaded = await waitForChild(afterFrame, 'after-burst', 5000);
+    let afterRes = null;
+    if (afterLoaded.ok) {
+      afterRes = await waitHidden(afterLoaded.value, state.expectedIds, 4000);
+    }
+
+    const errorsDelta = state.errors.length - errorsBefore;
+    let status;
+    let note;
+    if (!state.expectedIds.length) {
+      status = 'warn';
+      note = 'baseline inactive — cannot judge';
+    } else if (afterRes && afterRes.ok && mainStillHidden && errorsDelta === 0) {
+      status = 'pass';
+      note = '';
+    } else {
+      status = 'fail';
+      const parts = [];
+      if (!afterRes) parts.push('after-burst iframe did not load');
+      else if (!afterRes.ok) parts.push('after-burst: ' + judgeFrame(afterRes).note);
+      if (!mainStillHidden) parts.push('main frame lost hiding after burst');
+      if (errorsDelta) parts.push(errorsDelta + ' page error(s) during burst');
+      note = parts.join('; ');
+    }
+
+    const afterText = afterRes
+      ? describeInspect(afterRes, state.expectedIds, afterRes.elapsed)
+      : 'after-burst frame did not become ready';
+    const sheetChange = (styleSheetsBefore !== null && styleSheetsAfter !== null)
+      ? styleSheetsBefore + ' → ' + styleSheetsAfter
+      : 'n/a';
+    const details = fetchCount + ' fetches + ' + imageCount + ' images in ' + burstElapsed + ' ms'
+      + ' · max event-loop lag ' + lagStats.maxLag + ' ms'
+      + ' · after-burst: ' + afterText
+      + ' · main still hidden: ' + (mainStillHidden === null ? 'n/a' : (mainStillHidden ? 'yes' : 'NO'))
+      + ' · static stylesheets: ' + sheetChange
+      + (note ? ' — ' + note : '');
+
+    updateCheck('burst', status, details, {
+      requests: { fetch: fetchCount, image: imageCount },
+      burstElapsedMs: burstElapsed,
+      maxEventLoopLagMs: lagStats.maxLag,
+      mainStillHidden: mainStillHidden,
+      staticStyleSheetsBefore: styleSheetsBefore,
+      staticStyleSheetsAfter: styleSheetsAfter,
+      errorsDelta: errorsDelta,
+      afterBurst: afterRes ? {
+        elapsedToHiddenMs: afterRes.elapsed,
+        hidden: afterRes.hidden,
+        total: afterRes.total,
+        controlVisible: afterRes.controlVisible,
+        missingSelectors: afterRes.missingSelectors
+      } : null
+    });
+  }
+
+  // ---------------------------------------------------------------------
+  // Verdict and report
+  // ---------------------------------------------------------------------
+  function computeVerdict() {
+    if (!state.baselineActive) {
+      return {
+        tone: 'warn',
+        label: 'Cannot verify',
+        title: 'Element hiding is inactive in the main frame',
+        hint: 'No generic ad decoys were hidden in the dashboard itself. Enable AdGuard Base (or another filter list with generic cosmetic rules), make sure this site is not excluded, and reload. Frame checks report warnings instead of false failures.'
+      };
+    }
+    const failed = CHECK_DEFS
+      .filter((c) => c.id !== 'main' && state.checks[c.id] && state.checks[c.id].status === 'fail')
+      .map((c) => c.title);
+    if (failed.length) {
+      return {
+        tone: 'err',
+        label: 'Issue detected',
+        title: failed.length + ' iframe check(s) failed',
+        hint: 'Decoys hidden in the main frame were not hidden in: ' + failed.join(', ') + '. Check the extension console/filtering log on the build under test.'
+      };
+    }
+    const warned = CHECK_DEFS
+      .filter((c) => c.id !== 'main' && state.checks[c.id] && state.checks[c.id].status === 'warn')
+      .map((c) => c.title);
+    if (warned.length) {
+      return {
+        tone: 'warn',
+        label: 'Warnings',
+        title: 'Checks finished with warnings',
+        hint: 'Warnings on: ' + warned.join(', ') + '. Review details above.'
+      };
+    }
+    return {
+      tone: 'ok',
+      label: 'All checks passed',
+      title: 'Iframe element hiding works in all scenarios',
+      hint: 'Static, dynamic, nested, late, reloaded, post-churn and post-burst frames all hide the active decoys. Confirm low background CPU with about:processes and keep-alive behavior in the Firefox MV2 console (manual checks below).'
+    };
+  }
+
+  function applyVerdict(verdict) {
+    const badge = $('verdict-badge');
+    badge.className = 'badge ' + verdict.tone;
+    badge.textContent = verdict.label;
+    $('verdict-title').textContent = verdict.title;
+    $('verdict-hint').textContent = verdict.hint;
+  }
+
+  function buildReport() {
+    const copy = JSON.parse(JSON.stringify(state.raw || {}));
+    copy.verdict = computeVerdict();
+    copy.checks = {};
+    for (const def of CHECK_DEFS) {
+      copy.checks[def.id] = state.checks[def.id] || null;
+    }
+    return copy;
+  }
+
+  async function runAll() {
+    if (state.running) return;
+    state.running = true;
+    const token = ++state.runToken;
+
+    const runBtn = $('run-btn');
+    runBtn.disabled = true;
+    runBtn.textContent = 'Running…';
+    setProgress('Starting checks…');
+    $('last-checked').textContent = '';
+    $('copy-status').textContent = '';
+    $('copy-status').className = 'status';
+
+    cleanupGeneratedFrames();
+    state.checks = {};
+    for (const def of CHECK_DEFS) {
+      state.checks[def.id] = { status: 'pending', details: '—' };
+    }
+    state.expectedIds = [];
+    state.baselineActive = false;
+    state.raw = {
+      startedAt: nowIso(),
+      url: location.href,
+      protocol: location.protocol,
+      userAgent: navigator.userAgent,
+      engine: detectEngine(),
+      scenarios: {}
+    };
+    $('baseline-warning').classList.add('hidden');
+    $('baseline-warning').innerHTML = '';
+    renderChecks();
+    renderRaw();
+    applyVerdict({
+      tone: 'off',
+      label: 'Running…',
+      title: 'Running checks',
+      hint: 'Checking the main frame baseline and iframes…'
+    });
+
+    try {
+      setProgress('Checking the main frame baseline…');
+      await runMain();
+      if (token !== state.runToken) return;
+
+      setProgress('Checking iframes (static, dynamic, nested, late, reload)…');
+      await Promise.all([runStatic(), runDynamic(), runNested(), runLate(), runReload()]);
+      if (token !== state.runToken) return;
+
+      setProgress('Checking short-lived frames (churn)…');
+      await runChurn();
+      if (token !== state.runToken) return;
+
+      setProgress('Checking request burst…');
+      await runBurst();
+      if (token !== state.runToken) return;
+
+      const verdict = computeVerdict();
+      applyVerdict(verdict);
+      state.raw.finishedAt = nowIso();
+      state.raw.verdict = verdict;
+      renderRaw();
+
+      if (state.checks.main && state.checks.main.status === 'pass'
+        && CHECK_DEFS.every((c) => ['pass'].includes((state.checks[c.id] || {}).status))) {
+        setProgress('All checks passed ✓');
+        $('run-status').className = 'status ok';
+      } else if (!state.baselineActive) {
+        setProgress('Finished — element hiding is inactive in the main frame.');
+      } else {
+        const failedCount = CHECK_DEFS.filter((c) => (state.checks[c.id] || {}).status === 'fail').length;
+        setProgress(failedCount
+          ? 'Finished — ' + failedCount + ' check(s) failed.'
+          : 'Finished with warnings.');
+        if (failedCount) $('run-status').className = 'status err';
+      }
+      $('last-checked').textContent = 'Checked at ' + new Date().toLocaleTimeString();
+    } catch (e) {
+      setProgress('Check run failed: ' + (e && e.message ? e.message : e), 'err');
+      $('run-status').className = 'status err';
+      applyVerdict({
+        tone: 'err',
+        label: 'Run failed',
+        title: 'The check script threw an error',
+        hint: String(e && e.message ? e.message : e)
+      });
+    } finally {
+      state.running = false;
+      runBtn.disabled = false;
+      runBtn.textContent = 'Run checks';
+    }
+  }
+
+  function detectEngine() {
+    const ua = navigator.userAgent;
+    if (/Firefox\/|FxiOS\//.test(ua)) return 'firefox';
+    if (/Edg\//.test(ua)) return 'edge';
+    if (/Chrome|Chromium|CriOS/.test(ua)) return 'chromium';
+    if (/AppleWebKit/.test(ua)) return 'webkit';
+    return 'unknown';
+  }
+
+  async function copyText(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch (e) {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        const ok = document.execCommand('copy');
+        ta.remove();
+        return ok;
+      } catch (e2) {
+        return false;
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------------
+  // Boot
+  // ---------------------------------------------------------------------
+  buildDecoys(mainDecoys);
+
+  if (!/^https?:$/.test(location.protocol)) {
+    $('protocol-warning').classList.remove('hidden');
+  }
+  if (detectEngine() !== 'firefox') {
+    const note = $('engine-note');
+    note.classList.remove('hidden');
+    note.innerHTML = '<b>Not Firefox.</b> This page targets the Firefox MV2 fix in PR #325 / ext-tsurlfilter #296. '
+      + 'The iframe element-hiding checks still work in this browser, but the removed-frame retry and request-completion CPU paths described in the PR are Firefox MV2-specific.';
+  }
+
+  window.addEventListener('error', (event) => {
+    state.errors.push({
+      at: nowIso(),
+      message: event.message || String(event.error || 'unknown error')
+    });
+  });
+  window.addEventListener('unhandledrejection', (event) => {
+    state.errors.push({
+      at: nowIso(),
+      message: 'unhandledrejection: ' + String(event.reason && event.reason.message ? event.reason.message : event.reason)
+    });
+  });
+
+  $('run-btn').addEventListener('click', runAll);
+  $('copy-btn').addEventListener('click', async () => {
+    const status = $('copy-status');
+    const ok = await copyText(JSON.stringify(buildReport(), null, 2));
+    status.textContent = ok ? 'Copied ✓' : 'Clipboard blocked — select and copy from the raw results.';
+    status.className = 'status ' + (ok ? 'ok' : 'err');
+    setTimeout(() => { status.textContent = ''; status.className = 'status'; }, 2500);
+  });
+
+  renderChecks();
+  runAll();
+})();
+</script>
+</body>
+</html>
