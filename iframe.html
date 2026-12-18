@@ -291,8 +291,9 @@
       These ad-marker elements are in the dashboard itself. AdGuard Base contains generic cosmetic
       rules for them (<code>ins.adsbygoogle[data-ad-slot]</code>, <code>.ad-slot</code>,
       <code>.ad-wrapper</code>, <code>.textad</code>, <code>.ad-rect</code>,
-      <code>.ads-rect</code>, <code>.ad-lb</code>, <code>.ad-space</code>). Hidden decoys define the
-      active baseline for all frame checks.
+      <code>.ads-rect</code>, <code>.ad-lb</code>, <code>.ad-space</code>), plus an extended CSS
+      rule <code>.video-info &gt; div.video-link:has(&gt; b &gt; a[target="_blank"][rel="sponsored"])</code>.
+      Hidden decoys define the active baseline for all frame checks.
     </p>
     <div id="main-decoys"></div>
     <div id="main-control" class="control" data-control="1">Main frame control — must stay visible.</div>
@@ -333,8 +334,10 @@
         leave this page idle for ~30–60 s. The keep-alive fix should keep
         <code>[ext.Engine.start]</code> to one start (not repeated every ~16 s when
         <code>extensions.background.idle.timeout</code> is set to <code>15000</code> in
-        <code>about:config</code>), with no <code>ConnectionHandler.handleConnection</code> errors
-        about keep-alive messages without a payload.
+        <code>about:config</code>), with no <code>ConnectionHandler</code> errors on keep-alive
+        messages. The keep-alive content script sends a message containing the string
+        <code>keep-alive</code>; ConnectionHandler ignores messages from the keep-alive port by
+        <code>port.name</code>, not because the message has no payload.
       </li>
       <li>
         In the extension <b>Filtering log</b>, confirm the iframe subdocument requests are logged
@@ -393,7 +396,12 @@
     { id: 'ad-rect', tag: 'div', className: 'ad-rect', label: 'div.ad-rect' },
     { id: 'ads-rect', tag: 'div', className: 'ads-rect', label: 'div.ads-rect' },
     { id: 'ad-lb', tag: 'div', className: 'ad-lb', label: 'div.ad-lb' },
-    { id: 'ad-space', tag: 'div', className: 'ad-space', label: 'div.ad-space' }
+    { id: 'ad-space', tag: 'div', className: 'ad-space', label: 'div.ad-space' },
+    {
+      id: 'ext-css-video-link',
+      kind: 'extended',
+      label: 'extended CSS: .video-info > div.video-link:has(> b > a[target="_blank"][rel="sponsored"])'
+    }
   ];
 
   const IS_FRAME = document.documentElement.getAttribute('data-mode') === 'frame';
@@ -401,6 +409,24 @@
   function buildDecoys(container) {
     container.innerHTML = '';
     for (const d of DECOYS) {
+      if (d.kind === 'extended') {
+        const info = document.createElement('div');
+        info.className = 'video-info';
+        const link = document.createElement('div');
+        link.className = 'video-link decoy';
+        link.setAttribute('data-decoy', d.id);
+        const b = document.createElement('b');
+        const a = document.createElement('a');
+        a.href = 'https://example.com/';
+        a.target = '_blank';
+        a.rel = 'sponsored';
+        a.textContent = 'AD DECOY — ' + d.label;
+        b.appendChild(a);
+        link.appendChild(b);
+        info.appendChild(link);
+        container.appendChild(info);
+        continue;
+      }
       const el = document.createElement(d.tag);
       el.className = d.className + ' decoy';
       if (d.attrs) {
@@ -446,6 +472,39 @@
 
     const decoys = $('child-decoys');
 
+    function childSnapshot() {
+      return inspect(
+        document.getElementById('child-decoys'),
+        document.getElementById('child-control'),
+        document
+      );
+    }
+
+    function sendChildReport(reason) {
+      if (window.parent === window) return;
+      let report;
+      try { report = childSnapshot(); } catch (e) { return; }
+      try {
+        window.parent.postMessage({
+          type: 'ag-iframe-report',
+          frame: name,
+          instance: window.__frameInstance,
+          href: location.href,
+          reason: reason || 'report',
+          report: report
+        }, '*');
+      } catch (e) { /* ignore */ }
+    }
+
+    window.__frameReport = childSnapshot;
+    window.__frameInstance = name + '-' + Date.now() + '-' + Math.random().toString(36).slice(2);
+
+    window.addEventListener('message', (event) => {
+      if (event.data && event.data.type === 'ag-iframe-ping') {
+        sendChildReport('ping');
+      }
+    });
+
     // "late" frames add their decoys after a delay, so the CSS that was
     // injected once on the subdocument request must still hide new nodes.
     if (name === 'late') {
@@ -453,6 +512,7 @@
         if (!decoys.querySelector('[data-decoy]')) {
           buildDecoys(decoys);
         }
+        sendChildReport('late-built');
       }, delay > 0 ? delay : 800);
     } else {
       buildDecoys(decoys);
@@ -467,8 +527,14 @@
     }
 
     // A fresh id per document lets the parent detect reload/navigation.
-    window.__frameInstance = name + '-' + Date.now() + '-' + Math.random().toString(36).slice(2);
     document.documentElement.setAttribute('data-frame-ready', '1');
+
+    // Cross-origin parents cannot read contentDocument; report via postMessage.
+    for (const ms of [50, 150, 300, 700, 1200, 2200]) {
+      setTimeout(() => sendChildReport('timer'), ms);
+    }
+    window.addEventListener('load', () => sendChildReport('load'));
+    sendChildReport('init');
   }
 
   // =====================================================================
@@ -1401,6 +1467,14 @@
         hint: 'No generic ad decoys were hidden in the dashboard itself. Enable AdGuard Base (or another filter list with generic cosmetic rules), make sure this site is not excluded, and reload. Frame checks report warnings instead of false failures.'
       };
     }
+    if (state.errors.length) {
+      return {
+        tone: 'err',
+        label: 'Page errors',
+        title: state.errors.length + ' page error(s) recorded',
+        hint: 'Check the raw results for details: ' + state.errors.slice(0, 3).map((e) => e.message).join(' | ')
+      };
+    }
     const failed = CHECK_DEFS
       .filter((c) => c.id !== 'main' && state.checks[c.id] && state.checks[c.id].status === 'fail')
       .map((c) => c.title);
@@ -1446,6 +1520,7 @@
     for (const def of CHECK_DEFS) {
       copy.checks[def.id] = state.checks[def.id] || null;
     }
+    copy.pageErrors = state.errors;
     return copy;
   }
 

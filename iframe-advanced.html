@@ -1,0 +1,1514 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>AdGuard advanced iframe checks</title>
+<script>
+(function () {
+  'use strict';
+  var frame = new URLSearchParams(location.search).get('frame');
+  document.documentElement.setAttribute('data-mode', frame ? 'frame' : 'dashboard');
+  if (frame) document.documentElement.setAttribute('data-frame-requested', frame);
+})();
+</script>
+<style>
+  :root {
+    --bg: #f4f6f9; --card: #ffffff; --border: #e3e8ef; --text: #1c2430; --muted: #5b6673;
+    --accent: #2563eb;
+    --ok-bg: #e6f6ec; --ok-fg: #0f7a3d;
+    --off-bg: #eef1f5; --off-fg: #5b6673;
+    --warn-bg: #fdf3e3; --warn-fg: #a15c07;
+    --err-bg: #fdeaea; --err-fg: #b42318;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 24px 16px 48px;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    background: var(--bg); color: var(--text); line-height: 1.5;
+  }
+  .container { max-width: 980px; margin: 0 auto; }
+  header h1 { margin: 0 0 4px; font-size: 1.6rem; }
+  header p { margin: 0 0 8px; color: var(--muted); font-size: 0.95rem; }
+  .card {
+    background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+    padding: 20px; margin: 0 0 16px; box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04);
+  }
+  .card h2 { margin: 0 0 4px; font-size: 1.05rem; }
+  .card .sub { margin: 0 0 14px; color: var(--muted); font-size: 0.85rem; }
+  .verdict {
+    display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+    padding: 14px 16px; border-radius: 10px;
+    background: #fbfcfe; border: 1px solid var(--border); margin-top: 14px;
+  }
+  .verdict .title { font-weight: 700; font-size: 1.02rem; }
+  .verdict .hint { color: var(--muted); font-size: 0.85rem; }
+  .badge {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 4px 10px; border-radius: 999px;
+    font-size: 0.8rem; font-weight: 600; white-space: nowrap;
+  }
+  .badge::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+  .badge.ok  { background: var(--ok-bg);  color: var(--ok-fg); }
+  .badge.off { background: var(--off-bg); color: var(--off-fg); }
+  .badge.warn{ background: var(--warn-bg); color: var(--warn-fg); }
+  .badge.err { background: var(--err-bg); color: var(--err-fg); }
+  button {
+    font: inherit; font-size: 0.9rem; font-weight: 600;
+    color: #fff; background: var(--accent);
+    border: 0; border-radius: 8px; padding: 9px 16px; cursor: pointer;
+  }
+  button:hover { filter: brightness(1.06); }
+  button:disabled { opacity: 0.55; cursor: default; }
+  button.ghost { color: var(--text); background: transparent; border: 1px solid var(--border); font-weight: 500; }
+  .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .status { font-size: 0.85rem; color: var(--muted); min-height: 1.2em; }
+  .status.err { color: var(--err-fg); }
+  .status.ok { color: var(--ok-fg); }
+  table { width: 100%; border-collapse: collapse; margin-top: 14px; font-size: 0.88rem; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid #eef1f5; vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.04em; }
+  td code, .mono { font-family: ui-monospace, "Cascadia Code", Consolas, Menlo, monospace; font-size: 0.85em; }
+  td .note { display: block; color: var(--muted); font-size: 0.78rem; margin-top: 2px; }
+  td.details { font-size: 0.82rem; word-break: break-word; }
+  .hl { background: #fdf3e3; border: 1px solid #f0d9b0; border-radius: 8px; padding: 10px 12px; font-size: 0.85rem; margin-top: 12px; }
+  .err-box { background: #fdeaea; border: 1px solid #f3c6c6; border-radius: 8px; padding: 10px 12px; font-size: 0.85rem; margin-top: 12px; }
+  .note { color: var(--muted); font-size: 0.8rem; margin-top: 10px; }
+  details { margin-top: 12px; }
+  summary { cursor: pointer; color: var(--muted); font-size: 0.85rem; }
+  pre {
+    background: #10151d; color: #d8e0ea; border-radius: 10px; padding: 14px 16px;
+    font-size: 0.78rem; overflow-x: auto; margin: 10px 0 0;
+  }
+  .hidden { display: none; }
+  ul.manual { margin: 8px 0 0; padding-left: 20px; font-size: 0.88rem; }
+  ul.manual li { margin-bottom: 8px; }
+  ul.manual code, .card code { font-family: ui-monospace, "Cascadia Code", Consolas, Menlo, monospace; font-size: 0.85em; }
+  footer { text-align: center; color: var(--muted); font-size: 0.8rem; margin-top: 8px; }
+  .decoy {
+    border: 1px dashed #93c5fd; background: #eff6ff; color: #1d4ed8;
+    border-radius: 6px; padding: 4px 8px; margin: 4px 0; font-size: 12px;
+    line-height: 1.35; min-height: 22px;
+  }
+  .control {
+    border: 1px solid #86efac; background: #f0fdf4; color: #166534;
+    border-radius: 6px; padding: 5px 8px; margin: 6px 0; font-size: 12px;
+  }
+  .frames-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; }
+  .frame-tile { border: 1px solid var(--border); border-radius: 10px; overflow: hidden; background: #fff; }
+  .frame-tile .frame-title {
+    font-size: 0.76rem; color: var(--muted); padding: 6px 10px;
+    border-bottom: 1px solid var(--border); background: #fbfcfe;
+  }
+  .frame-tile .frame-status {
+    font-size: 0.74rem; color: var(--muted); padding: 5px 10px;
+    border-bottom: 1px solid var(--border); font-family: ui-monospace, Consolas, Menlo, monospace;
+  }
+  .frame-tile .frame-status.ok { color: var(--ok-fg); }
+  .frame-tile .frame-status.err { color: var(--err-fg); }
+  .frame-tile iframe { display: block; width: 100%; height: 140px; border: 0; background: #fff; }
+  #offscreen-zone {
+    position: fixed; left: -10000px; top: 0; width: 10px; height: 10px;
+    overflow: hidden; opacity: 0; pointer-events: none;
+  }
+  html[data-mode="frame"] #dashboard { display: none; }
+  html:not([data-mode="frame"]) #child-root { display: none; }
+  html[data-mode="frame"] body { padding: 0; background: #fff; }
+  #child-root { padding: 8px 10px; font-size: 12px; }
+  .child-label { font-size: 11px; color: #5b6673; margin-bottom: 4px; font-family: ui-monospace, Consolas, Menlo, monospace; }
+  @media (max-width: 620px) { header h1 { font-size: 1.3rem; } .card { padding: 16px; } }
+</style>
+</head>
+<body>
+<div id="dashboard" class="container">
+  <header>
+    <h1>AdGuard advanced iframe checks</h1>
+    <p>
+      Additional frame edge cases: cross-origin iframe via postMessage, about:blank, srcdoc and sandboxed
+      frames, SPA history.pushState, requests started from inside an iframe, and frames removed while
+      loading or navigating.
+    </p>
+  </header>
+
+  <div id="protocol-warning" class="err-box hidden">
+    <b>This page is opened from <code>file://</code>.</b>
+    AdGuard filtering may be inactive on local files. Serve this folder over HTTP instead:
+    <div class="note"><code>python -m http.server 8000</code> → <code>http://localhost:8000/iframe-advanced.html</code></div>
+  </div>
+  <div id="engine-note" class="hl hidden"></div>
+
+  <section class="card">
+    <h2>Summary</h2>
+    <p class="sub">Checks run automatically on load. Frame checks use the decoys hidden in the main frame as the active baseline.</p>
+    <div class="row">
+      <button id="run-btn">Run checks</button>
+      <span id="run-status" class="status">Starting…</span>
+      <span id="last-checked" class="status"></span>
+    </div>
+    <div id="verdict-box" class="verdict">
+      <span id="verdict-badge" class="badge off">Checking…</span>
+      <div>
+        <div id="verdict-title" class="title">—</div>
+        <div id="verdict-hint" class="hint">—</div>
+      </div>
+    </div>
+    <div id="baseline-warning" class="err-box hidden"></div>
+  </section>
+
+  <section class="card">
+    <h2>Main frame baseline</h2>
+    <p class="sub">Same generic cosmetic and extended CSS decoys as <a href="iframe.html">iframe.html</a>. Hidden decoys define what every frame below must hide.</p>
+    <div id="main-decoys"></div>
+    <div id="main-control" class="control" data-control="1">Main frame control — must stay visible.</div>
+  </section>
+
+  <section class="card">
+    <h2>Checks</h2>
+    <table>
+      <thead>
+        <tr>
+          <th style="width:22%">Check</th>
+          <th style="width:28%">What it covers</th>
+          <th style="width:10%">Result</th>
+          <th style="width:40%">Details</th>
+        </tr>
+      </thead>
+      <tbody id="checks"></tbody>
+    </table>
+    <details>
+      <summary>Raw results (JSON)</summary>
+      <pre id="raw-results">—</pre>
+    </details>
+  </section>
+
+  <section class="card">
+    <h2>Test frames (visual preview)</h2>
+    <p class="sub">Blue dashed blocks are ad decoys; with working hiding only the green control remains. Cross-origin reports over postMessage; sandbox reports over postMessage from an opaque origin.</p>
+    <div class="frames-grid" id="frames-grid"></div>
+  </section>
+
+  <section class="card">
+    <h2>Manual checks for background behavior</h2>
+    <p class="sub">These cannot be measured from page JavaScript.</p>
+    <ul class="manual">
+      <li>
+        While <b>Removed frames while loading/navigating</b> runs, and for a few seconds after, watch
+        <b><code>about:processes</code></b>: the <b>Extensions</b> process CPU should stay low. Check the
+        extension background console (<b><code>about:debugging</code> → AdGuard → Inspect → Console</b>)
+        for repeated cosmetic injection retry errors (for example repeated
+        <code>applyCss</code>/<code>applyJs</code> errors or a flood of frame retries). The fixed behavior
+        stops retrying once a frame no longer exists; it should not log a 100-attempt retry loop.
+      </li>
+      <li>
+        During <b>Burst from inside iframe</b>, the iframe sends 52 completed non-subdocument requests.
+        On a fixed build, cosmetic CSS is not re-injected for each completed request; verify low CPU in
+        <code>about:processes</code>. On the old retry behavior, removed frames could cause hundreds of
+        full CSS injection retries every 10 ms.
+      </li>
+      <li>
+        See <a href="quiet.html">quiet.html</a> for idle-loop, keep-alive reconnect and background
+        reload steps, <a href="bfcache-a.html">bfcache-a.html</a> for Back/Forward cache checks, and
+        <a href="rules.html">rules.html</a> for temporary user-rule checks (JavaScript injection,
+        exceptions, URL-dependent rules).
+      </li>
+    </ul>
+  </section>
+
+  <section class="card">
+    <div class="row">
+      <button id="copy-btn" class="ghost">Copy report as JSON</button>
+      <span id="copy-status" class="status"></span>
+    </div>
+  </section>
+
+  <footer>Runs in your browser. All same-origin frames are served by this page; the cross-origin frame uses a public CDN copy of <code>iframe.html</code>.</footer>
+</div>
+
+<div id="child-root">
+  <div id="child-label" class="child-label">frame</div>
+  <div id="child-decoys"></div>
+  <div id="child-control" class="control" data-control="1">Frame control content — must stay visible.</div>
+  <div id="child-extra"></div>
+</div>
+
+<div id="offscreen-zone" aria-hidden="true"></div>
+
+<noscript>
+  <div class="container"><div class="err-box">JavaScript is disabled, so the checks cannot run.</div></div>
+</noscript>
+
+<script>
+(function () {
+  'use strict';
+
+  const $ = (id) => document.getElementById(id);
+
+  const DECOYS = [
+    {
+      id: 'adsbygoogle',
+      tag: 'ins',
+      className: 'adsbygoogle',
+      attrs: { 'data-ad-slot': '1234567890', 'data-ad-client': 'ca-pub-1234567890123456' },
+      label: 'ins.adsbygoogle[data-ad-slot]'
+    },
+    { id: 'ad-slot', tag: 'div', className: 'ad-slot', label: 'div.ad-slot' },
+    { id: 'ad-wrapper', tag: 'div', className: 'ad-wrapper', label: 'div.ad-wrapper' },
+    { id: 'textad', tag: 'div', className: 'textad', label: 'div.textad' },
+    { id: 'ad-rect', tag: 'div', className: 'ad-rect', label: 'div.ad-rect' },
+    { id: 'ads-rect', tag: 'div', className: 'ads-rect', label: 'div.ads-rect' },
+    { id: 'ad-lb', tag: 'div', className: 'ad-lb', label: 'div.ad-lb' },
+    { id: 'ad-space', tag: 'div', className: 'ad-space', label: 'div.ad-space' },
+    {
+      id: 'ext-css-video-link',
+      kind: 'extended',
+      label: 'extended CSS: .video-info > div.video-link:has(> b > a[target="_blank"][rel="sponsored"])'
+    }
+  ];
+
+  // Cross-origin candidates. jsDelivr serves this path as text/plain, so a
+  // working HTML CDN mirror is tried as a fallback if no report arrives.
+  const CROSS_ORIGIN_CANDIDATES = [
+    {
+      name: 'cdn.jsdelivr.net',
+      url: 'https://cdn.jsdelivr.net/gh/dmitriivqa39/forfiltertest@main/iframe.html?frame=cross-origin&v='
+    },
+    {
+      name: 'raw.githack.com',
+      url: 'https://raw.githack.com/dmitriivqa39/forfiltertest/main/iframe.html?frame=cross-origin&v='
+    }
+  ];
+
+  const FRAME_COMPACT_CSS = [
+    'body{margin:0;padding:8px 10px;font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;',
+    'font-size:12px;line-height:1.4;background:#fff;color:#1c2430}',
+    '.decoy{border:1px dashed #93c5fd;background:#eff6ff;color:#1d4ed8;border-radius:6px;',
+    'padding:4px 8px;margin:4px 0;font-size:12px;min-height:22px}',
+    '.control{border:1px solid #86efac;background:#f0fdf4;color:#166534;border-radius:6px;',
+    'padding:5px 8px;margin:6px 0;font-size:12px}'
+  ].join('');
+
+  const IS_FRAME = document.documentElement.getAttribute('data-mode') === 'frame';
+
+  function escapeHtml(value) {
+    return String(value).replace(/[&<>"']/g, (c) => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    })[c]);
+  }
+
+  function decoysHtml() {
+    return DECOYS.map((d) => {
+      const label = escapeHtml('AD DECOY — ' + d.label);
+      if (d.kind === 'extended') {
+        return '<div class="video-info"><div class="video-link decoy" data-decoy="' + d.id + '"><b>'
+          + '<a href="https://example.com/" target="_blank" rel="sponsored">' + label + '</a>'
+          + '</b></div></div>';
+      }
+      let attrs = '';
+      if (d.attrs) {
+        attrs = Object.keys(d.attrs).map((k) => ' ' + k + '="' + escapeHtml(d.attrs[k]) + '"').join('');
+      }
+      return '<' + d.tag + ' class="' + d.className + ' decoy" data-decoy="' + d.id + '"' + attrs + '>'
+        + label + '</' + d.tag + '>';
+    }).join('');
+  }
+
+  function buildDecoys(container, doc) {
+    const d = doc || document;
+    container.innerHTML = '';
+    for (const item of DECOYS) {
+      if (item.kind === 'extended') {
+        const info = d.createElement('div');
+        info.className = 'video-info';
+        const link = d.createElement('div');
+        link.className = 'video-link decoy';
+        link.setAttribute('data-decoy', item.id);
+        const b = d.createElement('b');
+        const a = d.createElement('a');
+        a.href = 'https://example.com/';
+        a.target = '_blank';
+        a.rel = 'sponsored';
+        a.textContent = 'AD DECOY — ' + item.label;
+        b.appendChild(a);
+        link.appendChild(b);
+        info.appendChild(link);
+        container.appendChild(info);
+        continue;
+      }
+      const el = d.createElement(item.tag);
+      el.className = item.className + ' decoy';
+      if (item.attrs) {
+        for (const key of Object.keys(item.attrs)) {
+          el.setAttribute(key, item.attrs[key]);
+        }
+      }
+      el.setAttribute('data-decoy', item.id);
+      el.textContent = 'AD DECOY — ' + item.label;
+      container.appendChild(el);
+    }
+  }
+
+  function frameUrl(params) {
+    const u = new URL(location.href);
+    u.search = '';
+    u.hash = '';
+    for (const key of Object.keys(params)) {
+      u.searchParams.set(key, String(params[key]));
+    }
+    return u.href;
+  }
+
+  function inspect(scopeEl, controlEl, doc) {
+    const win = doc && doc.defaultView;
+    if (!scopeEl || !win) {
+      return { total: 0, hidden: 0, items: [], controlVisible: false, styleSheets: null };
+    }
+    const items = Array.from(scopeEl.querySelectorAll('[data-decoy]')).map((el) => {
+      const cs = win.getComputedStyle(el);
+      const hidden = cs.display === 'none'
+        || cs.visibility === 'hidden'
+        || parseFloat(cs.opacity || '1') === 0;
+      return {
+        id: el.getAttribute('data-decoy'),
+        hidden: hidden,
+        display: cs.display,
+        visibility: cs.visibility
+      };
+    });
+    let controlVisible = false;
+    if (controlEl) {
+      const cs = win.getComputedStyle(controlEl);
+      controlVisible = cs.display !== 'none'
+        && cs.visibility !== 'hidden'
+        && parseFloat(cs.opacity || '1') !== 0
+        && controlEl.getClientRects().length > 0;
+    }
+    let styleSheets = null;
+    try { styleSheets = doc.styleSheets.length; } catch (e) { /* ignore */ }
+    return {
+      total: items.length,
+      hidden: items.filter((i) => i.hidden).length,
+      items: items,
+      controlVisible: controlVisible,
+      styleSheets: styleSheets
+    };
+  }
+
+  function inspectChild(doc) {
+    if (!doc) return { total: 0, hidden: 0, items: [], controlVisible: false, styleSheets: null };
+    return inspect(doc.getElementById('child-decoys'), doc.getElementById('child-control'), doc);
+  }
+
+  function sleep(ms) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+
+  function waitFor(predicate, timeoutMs, intervalMs) {
+    const step = intervalMs || 50;
+    const start = performance.now();
+    return new Promise((resolve) => {
+      const check = () => {
+        let value = false;
+        try { value = predicate(); } catch (e) { value = false; }
+        const elapsed = performance.now() - start;
+        if (value) { resolve({ ok: true, value: value, elapsed: elapsed }); return; }
+        if (elapsed >= timeoutMs) { resolve({ ok: false, value: null, elapsed: elapsed }); return; }
+        setTimeout(check, step);
+      };
+      check();
+    });
+  }
+
+  async function waitHidden(doc, expectedIds, timeoutMs) {
+    const start = performance.now();
+    let lastInfo = null;
+    const res = await waitFor(() => {
+      const info = inspectChild(doc);
+      lastInfo = info;
+      if (!info.total || !info.controlVisible) return false;
+      if (!expectedIds.length) return true;
+      const hiddenIds = new Set(info.items.filter((i) => i.hidden).map((i) => i.id));
+      return expectedIds.every((id) => hiddenIds.has(id));
+    }, timeoutMs, 50);
+    const info = lastInfo || inspectChild(doc);
+    const hiddenIds = new Set(info.items.filter((i) => i.hidden).map((i) => i.id));
+    const missing = expectedIds.filter((id) => !hiddenIds.has(id));
+    return {
+      ok: res.ok && info.total > 0 && info.controlVisible && (expectedIds.length ? missing.length === 0 : true),
+      elapsed: Math.round(performance.now() - start),
+      hidden: info.hidden,
+      total: info.total,
+      items: info.items,
+      controlVisible: info.controlVisible,
+      styleSheets: info.styleSheets,
+      missingSelectors: missing
+    };
+  }
+
+  function describeInfo(info, expectedIds, elapsed) {
+    const hiddenIds = (info.items || []).filter((i) => i.hidden).map((i) => i.id);
+    let text;
+    if (expectedIds.length) {
+      const active = expectedIds.filter((id) => hiddenIds.includes(id)).length;
+      text = active + '/' + expectedIds.length + ' active decoys hidden';
+    } else {
+      text = info.hidden + '/' + info.total + ' decoys hidden';
+    }
+    if (typeof elapsed === 'number') text += ' · ' + Math.round(elapsed) + ' ms';
+    text += ' · control ' + (info.controlVisible ? 'visible' : 'HIDDEN');
+    return text;
+  }
+
+  function reportMeets(report, expectedIds) {
+    if (!report || !report.total || !report.controlVisible) return false;
+    if (!expectedIds.length) return true;
+    const hiddenIds = new Set((report.items || []).filter((i) => i.hidden).map((i) => i.id));
+    return expectedIds.every((id) => hiddenIds.has(id));
+  }
+
+  function missingFromReport(report, expectedIds) {
+    const hiddenIds = new Set(((report && report.items) || []).filter((i) => i.hidden).map((i) => i.id));
+    return expectedIds.filter((id) => !hiddenIds.has(id));
+  }
+
+  // =====================================================================
+  // CHILD MODE
+  // =====================================================================
+  if (IS_FRAME) {
+    initChild();
+    return;
+  }
+
+  function initChild() {
+    const params = new URLSearchParams(location.search);
+    const name = params.get('frame') || 'child';
+    document.documentElement.setAttribute('data-frame-name', name);
+    document.title = 'frame: ' + name;
+    const label = $('child-label');
+    label.textContent = 'frame "' + name + '" · ' + location.pathname + location.search;
+    buildDecoys($('child-decoys'), document);
+    window.__frameInstance = name + '-' + Date.now() + '-' + Math.random().toString(36).slice(2);
+    document.documentElement.setAttribute('data-frame-ready', '1');
+    if (name === 'burst') startBurst();
+    if (name === 'spa') startSpa();
+    if (name === 'slow') addSlowImages();
+  }
+
+  async function startBurst() {
+    await sleep(250);
+    const id = Date.now();
+    const fetchCount = 40;
+    const imageCount = 12;
+    const started = performance.now();
+    const tasks = [];
+    for (let i = 0; i < fetchCount; i++) {
+      tasks.push(
+        fetch(frameUrl({ ping: i, burst: id }), { cache: 'no-store', credentials: 'omit' })
+          .then((r) => r.text()).then(() => true).catch(() => false)
+      );
+    }
+    for (let i = 0; i < imageCount; i++) {
+      tasks.push(new Promise((resolve) => {
+        const img = new Image();
+        img.onload = img.onerror = () => resolve(true);
+        img.src = frameUrl({ img: i, burst: id });
+      }));
+    }
+    const results = await Promise.allSettled(tasks);
+    const failed = results.filter((r) => r.status === 'rejected' || r.value === false).length;
+    window.__burstResult = {
+      fetch: fetchCount,
+      image: imageCount,
+      elapsedMs: Math.round(performance.now() - started),
+      failed: failed
+    };
+    document.documentElement.setAttribute('data-burst-done', '1');
+  }
+
+  function addSpaDecoy(id) {
+    const el = document.createElement('div');
+    el.className = 'ad-slot decoy';
+    el.setAttribute('data-decoy', id);
+    el.setAttribute('data-spa-new', id);
+    el.textContent = 'AD DECOY — added after pushState (' + id + ')';
+    $('child-decoys').appendChild(el);
+  }
+
+  async function startSpa() {
+    await sleep(300);
+    history.pushState({ step: 1 }, '', '?frame=spa&spa=step1');
+    addSpaDecoy('spa-new-1');
+    await sleep(350);
+    history.pushState({ step: 2 }, '', '?frame=spa&spa=step2');
+    addSpaDecoy('spa-new-2');
+    document.documentElement.setAttribute('data-spa-done', '1');
+  }
+
+  function addSlowImages() {
+    const box = $('child-extra');
+    for (let i = 0; i < 8; i++) {
+      const img = document.createElement('img');
+      img.alt = '';
+      img.src = frameUrl({ img: 'slow-' + i, r: Date.now() + '-' + Math.random() });
+      box.appendChild(img);
+    }
+  }
+
+  // Sandbox child script, serialized into the srcdoc frame.
+  function sandboxScript() {
+    function inspectLocal() {
+      const els = document.querySelectorAll('#child-decoys [data-decoy]');
+      const items = [];
+      for (let i = 0; i < els.length; i++) {
+        const el = els[i];
+        const cs = getComputedStyle(el);
+        const hidden = cs.display === 'none' || cs.visibility === 'hidden'
+          || parseFloat(cs.opacity || '1') === 0;
+        items.push({ id: el.getAttribute('data-decoy'), hidden: hidden, display: cs.display, visibility: cs.visibility });
+      }
+      const c = document.getElementById('child-control');
+      let controlVisible = false;
+      if (c) {
+        const ccs = getComputedStyle(c);
+        controlVisible = ccs.display !== 'none' && ccs.visibility !== 'hidden'
+          && parseFloat(ccs.opacity || '1') !== 0 && c.getClientRects().length > 0;
+      }
+      let styleSheets = null;
+      try { styleSheets = document.styleSheets.length; } catch (e) { /* ignore */ }
+      return {
+        total: items.length,
+        hidden: items.filter((x) => x.hidden).length,
+        items: items,
+        controlVisible: controlVisible,
+        styleSheets: styleSheets
+      };
+    }
+    function post(reason) {
+      try {
+        parent.postMessage({
+          type: 'ag-adv-sandbox-report',
+          reason: reason,
+          href: location.href,
+          report: inspectLocal()
+        }, '*');
+      } catch (e) { /* ignore */ }
+    }
+    window.addEventListener('message', (event) => {
+      if (event.data && event.data.type === 'ag-adv-sandbox-ping') post('ping');
+    });
+    for (const ms of [50, 150, 300, 700, 1200, 2200]) {
+      setTimeout(() => post('timer'), ms);
+    }
+    window.addEventListener('load', () => post('load'));
+    post('init');
+  }
+
+  // =====================================================================
+  // DASHBOARD MODE
+  // =====================================================================
+
+  const CHECK_DEFS = [
+    { id: 'baseline', title: 'Main frame baseline', covers: 'Generic cosmetic and extended CSS decoys hidden in the top document; active baseline for the frames.' },
+    { id: 'cross-origin', title: 'Cross-origin iframe', covers: 'Public-CDN copy of iframe.html in another origin reports decoy state via postMessage.' },
+    { id: 'blank', title: 'about:blank iframe', covers: 'Blank iframe created by script; decoys written into it must be hidden.' },
+    { id: 'srcdoc', title: 'srcdoc iframe', covers: 'Same-origin srcdoc iframe with decoys, including extended CSS.' },
+    { id: 'sandbox', title: 'Sandboxed srcdoc iframe', covers: 'sandbox="allow-scripts" iframe with opaque origin; reports computed style via postMessage.' },
+    { id: 'spa', title: 'SPA history.pushState', covers: 'Same-origin iframe calls pushState twice and adds new decoys; existing and new decoys must stay hidden.' },
+    { id: 'burst', title: 'Burst from inside iframe', covers: 'Iframe itself sends 40 fetch + 12 image requests; iframe and main stay hidden with no page errors.' },
+    { id: 'removed', title: 'Removed frames while loading/navigating', covers: 'Frames removed during load and navigated mid-load; no page errors, filtering continues in a new frame.' }
+  ];
+
+  const STATUS_STYLE = {
+    pending: { tone: 'off', label: 'Pending' },
+    running: { tone: 'off', label: 'Running…' },
+    pass: { tone: 'ok', label: 'Pass' },
+    fail: { tone: 'err', label: 'Fail' },
+    warn: { tone: 'warn', label: 'Warning' }
+  };
+
+  const state = {
+    checks: {},
+    expectedIds: [],
+    baselineActive: false,
+    running: false,
+    runToken: 0,
+    errors: [],
+    raw: null,
+    crossLast: null,
+    sandboxLast: null
+  };
+
+  const mainDecoys = $('main-decoys');
+  const mainControl = $('main-control');
+  const framesGrid = $('frames-grid');
+  const offscreen = $('offscreen-zone');
+
+  function nowIso() { return new Date().toISOString(); }
+
+  function detectEngine() {
+    const ua = navigator.userAgent;
+    if (/Firefox\/|FxiOS\//.test(ua)) return 'firefox';
+    if (/Edg\//.test(ua)) return 'edge';
+    if (/Chrome|Chromium|CriOS/.test(ua)) return 'chromium';
+    if (/AppleWebKit/.test(ua)) return 'webkit';
+    return 'unknown';
+  }
+
+  function setProgress(text, cls) {
+    const el = $('run-status');
+    el.textContent = text;
+    el.className = 'status' + (cls ? ' ' + cls : '');
+  }
+
+  function setCheck(id, status, details, raw) {
+    state.checks[id] = { status: status, details: details || '—' };
+    if (state.raw) state.raw.scenarios[id] = raw !== undefined ? raw : null;
+    renderChecks();
+    renderRaw();
+  }
+
+  function renderChecks() {
+    const tbody = $('checks');
+    tbody.innerHTML = '';
+    for (const def of CHECK_DEFS) {
+      const res = state.checks[def.id] || { status: 'pending', details: '—' };
+      const tr = document.createElement('tr');
+      const tdTitle = document.createElement('td');
+      const strong = document.createElement('b');
+      strong.textContent = def.title;
+      tdTitle.appendChild(strong);
+      const tdCovers = document.createElement('td');
+      const note = document.createElement('span');
+      note.className = 'note';
+      note.textContent = def.covers;
+      tdCovers.appendChild(note);
+      const tdResult = document.createElement('td');
+      const st = STATUS_STYLE[res.status] || STATUS_STYLE.pending;
+      const badge = document.createElement('span');
+      badge.className = 'badge ' + st.tone;
+      badge.textContent = st.label;
+      tdResult.appendChild(badge);
+      const tdDetails = document.createElement('td');
+      tdDetails.className = 'details';
+      tdDetails.textContent = res.details;
+      tr.append(tdTitle, tdCovers, tdResult, tdDetails);
+      tbody.appendChild(tr);
+    }
+  }
+
+  function renderRaw() {
+    $('raw-results').textContent = JSON.stringify(state.raw || {}, null, 2);
+  }
+
+  function addTile(id, title, extraStatusId) {
+    const tile = document.createElement('div');
+    tile.className = 'frame-tile';
+    tile.setAttribute('data-generated', '1');
+    const head = document.createElement('div');
+    head.className = 'frame-title';
+    head.textContent = title;
+    tile.appendChild(head);
+    if (extraStatusId) {
+      const status = document.createElement('div');
+      status.className = 'frame-status';
+      status.id = extraStatusId;
+      status.textContent = 'waiting for report…';
+      tile.appendChild(status);
+    }
+    const iframe = document.createElement('iframe');
+    iframe.id = id;
+    iframe.title = title;
+    tile.appendChild(iframe);
+    framesGrid.appendChild(tile);
+    return iframe;
+  }
+
+  function cleanupFrames() {
+    for (const tile of Array.from(framesGrid.querySelectorAll('[data-generated="1"]'))) tile.remove();
+    for (const node of Array.from(offscreen.querySelectorAll('iframe'))) node.remove();
+    state.crossLast = null;
+    state.sandboxLast = null;
+  }
+
+  function startLagMonitor() {
+    const interval = 20;
+    let last = performance.now();
+    let maxLag = 0;
+    const timer = setInterval(() => {
+      const now = performance.now();
+      const lag = now - last - interval;
+      if (lag > maxLag) maxLag = lag;
+      last = now;
+    }, interval);
+    return { stop: function () { clearInterval(timer); return { maxLag: Math.round(maxLag) }; } };
+  }
+
+  function judge(res) {
+    if (!state.expectedIds.length) return { status: 'warn', note: 'baseline inactive — cannot judge' };
+    if (res.ok) return { status: 'pass', note: '' };
+    const parts = [];
+    if (!res.total) parts.push('no decoys found');
+    if (res.missingSelectors && res.missingSelectors.length) parts.push('not hidden: ' + res.missingSelectors.join(', '));
+    if (!res.controlVisible) parts.push('control hidden');
+    if (!parts.length) parts.push('hiding was not applied in time');
+    return { status: 'fail', note: parts.join('; ') };
+  }
+
+  window.addEventListener('message', (event) => {
+    const data = event.data;
+    if (!data || typeof data !== 'object') return;
+    if (data.type === 'ag-iframe-report') {
+      const frame = $('frame-cross-origin');
+      if (frame && event.source === frame.contentWindow) {
+        state.crossLast = data;
+        const statusEl = $('cross-origin-status');
+        if (statusEl && data.report) {
+          statusEl.textContent = 'postMessage: ' + data.report.hidden + '/' + data.report.total
+            + ' decoys hidden · control ' + (data.report.controlVisible ? 'visible' : 'HIDDEN');
+          statusEl.className = 'frame-status' + (data.report.controlVisible && data.report.hidden > 0 ? ' ok' : '');
+        }
+      }
+    }
+    if (data.type === 'ag-adv-sandbox-report') {
+      const frame = $('frame-sandbox');
+      if (frame && event.source === frame.contentWindow) {
+        state.sandboxLast = data;
+        const statusEl = $('sandbox-status');
+        if (statusEl && data.report) {
+          statusEl.textContent = 'postMessage: ' + data.report.hidden + '/' + data.report.total
+            + ' decoys hidden · control ' + (data.report.controlVisible ? 'visible' : 'HIDDEN');
+          statusEl.className = 'frame-status' + (data.report.controlVisible && data.report.hidden > 0 ? ' ok' : '');
+        }
+      }
+    }
+  });
+
+  // ---------------------------------------------------------------------
+  // Baseline
+  // ---------------------------------------------------------------------
+  async function runBaseline() {
+    setCheck('baseline', 'running', 'Waiting for element hiding in the main document…');
+    await waitFor(() => {
+      const info = inspect(mainDecoys, mainControl, document);
+      return info.total > 0 && (info.hidden > 0 || !info.controlVisible) ? info : false;
+    }, 4000, 50);
+    await sleep(120);
+    const info = inspect(mainDecoys, mainControl, document);
+    const hiddenIds = info.items.filter((i) => i.hidden).map((i) => i.id);
+    state.expectedIds = hiddenIds;
+    state.baselineActive = hiddenIds.length > 0 && info.controlVisible;
+
+    const warning = $('baseline-warning');
+    if (!state.baselineActive) {
+      warning.classList.remove('hidden');
+      warning.innerHTML = '<b>Element hiding is not active on this page.</b> Enable AdGuard Base (or another list with generic cosmetic rules), make sure this site is not excluded, and reload. Other checks report warnings instead of false failures.';
+    } else {
+      warning.classList.add('hidden');
+      warning.innerHTML = '';
+    }
+
+    const details = info.hidden + '/' + info.total + ' decoys hidden'
+      + ' · control ' + (info.controlVisible ? 'visible' : 'HIDDEN');
+    updateCheck('baseline',
+      state.baselineActive ? 'pass' : 'warn',
+      details + (state.baselineActive ? '' : ' — baseline inactive'),
+      { hidden: info.hidden, total: info.total, expectedHiddenIds: hiddenIds, controlVisible: info.controlVisible, items: info.items });
+  }
+
+  function updateCheck(id, status, details, raw) { setCheck(id, status, details, raw); }
+
+  // ---------------------------------------------------------------------
+  // Cross-origin iframe
+  // ---------------------------------------------------------------------
+  async function tryCrossOrigin(candidate) {
+    const iframe = addTile('frame-cross-origin', 'Cross-origin iframe — ' + candidate.name, 'cross-origin-status');
+    state.crossLast = null;
+    const statusEl = $('cross-origin-status');
+    if (statusEl) {
+      statusEl.textContent = 'loading ' + candidate.name + ' …';
+      statusEl.className = 'frame-status';
+    }
+    iframe.src = candidate.url + Date.now();
+    const pingTimer = setInterval(() => {
+      try { iframe.contentWindow.postMessage({ type: 'ag-iframe-ping' }, '*'); } catch (e) { /* ignore */ }
+    }, 200);
+    try {
+      const res = await waitFor(() => reportMeets(state.crossLast && state.crossLast.report, state.expectedIds) ? state.crossLast : false, 4500, 100);
+      if (!res.ok && state.crossLast) {
+        // Got a report but it does not match; no need to wait for another CDN.
+        return { candidate: candidate, report: state.crossLast, ok: false, reportReceived: true };
+      }
+      if (res.ok) {
+        return { candidate: candidate, report: state.crossLast, ok: true, reportReceived: true, elapsed: res.elapsed };
+      }
+      return {
+        candidate: candidate,
+        report: state.crossLast,
+        ok: false,
+        reportReceived: !!state.crossLast,
+        note: state.crossLast ? 'report received but expected decoys not hidden' : 'no postMessage report (CDN MIME/network/cache)'
+      };
+    } finally {
+      clearInterval(pingTimer);
+    }
+  }
+
+  async function runCrossOrigin() {
+    updateCheck('cross-origin', 'running', 'Loading a cross-origin copy of iframe.html…');
+    if (!state.expectedIds.length) {
+      // Still create one frame to display the state, then report warning.
+      const candidate = CROSS_ORIGIN_CANDIDATES[0];
+      const iframe = addTile('frame-cross-origin', 'Cross-origin iframe — ' + candidate.name, 'cross-origin-status');
+      iframe.src = candidate.url + Date.now();
+      await sleep(900);
+      updateCheck('cross-origin', 'warn', 'baseline inactive — cannot judge', { candidates: CROSS_ORIGIN_CANDIDATES.map((c) => c.name) });
+      return;
+    }
+
+    const attempts = [];
+    let winner = null;
+    for (const candidate of CROSS_ORIGIN_CANDIDATES) {
+      // Remove previous failed cross-origin tile(s) to avoid stacked frames.
+      for (const tile of Array.from(framesGrid.querySelectorAll('[data-generated="1"]'))) {
+        if (tile.querySelector('#frame-cross-origin')) tile.remove();
+      }
+      const result = await tryCrossOrigin(candidate);
+      attempts.push({
+        origin: candidate.name,
+        reportReceived: result.reportReceived,
+        ok: result.ok,
+        note: result.note || '',
+        report: result.report ? {
+          hidden: result.report.hidden,
+          total: result.report.total,
+          controlVisible: result.report.controlVisible,
+          items: result.report.items
+        } : null
+      });
+      if (result.ok) { winner = result; break; }
+      if (result.reportReceived) { winner = result; break; }
+    }
+
+    if (!winner) {
+      updateCheck('cross-origin', 'warn', 'No cross-origin report received from any CDN candidate', { attempts: attempts });
+      return;
+    }
+
+    const report = winner.report && winner.report.report ? winner.report.report : null;
+    if (!report) {
+      updateCheck('cross-origin', 'warn', 'No cross-origin postMessage report from ' + winner.candidate.name, { attempts: attempts });
+      return;
+    }
+    const missing = missingFromReport(report, state.expectedIds);
+    const ok = reportMeets(report, state.expectedIds);
+    const statusEl = $('cross-origin-status');
+    if (statusEl) {
+      statusEl.textContent = 'postMessage: ' + report.hidden + '/' + report.total + ' decoys hidden · control '
+        + (report.controlVisible ? 'visible' : 'HIDDEN');
+      statusEl.className = 'frame-status' + (ok ? ' ok' : ' err');
+    }
+    const details = 'origin ' + winner.candidate.name
+      + ' · ' + describeInfo(report, state.expectedIds, winner.elapsed)
+      + (missing.length ? ' — not hidden: ' + missing.join(', ') : '');
+    updateCheck('cross-origin', ok ? 'pass' : 'fail', details, { attempts: attempts, winner: winner.candidate.name, report: report });
+  }
+
+  // ---------------------------------------------------------------------
+  // about:blank iframe
+  // ---------------------------------------------------------------------
+  async function runBlank() {
+    updateCheck('blank', 'running', 'Creating about:blank iframe and writing decoys into it…');
+    const iframe = addTile('frame-blank', 'about:blank iframe — decoys written by script');
+    const html = '<!doctype html><html><head><meta charset="utf-8"><style>' + FRAME_COMPACT_CSS + '</style></head><body>'
+      + '<div id="child-decoys">' + decoysHtml() + '</div>'
+      + '<div id="child-control" class="control" data-control="1">Blank frame control — must stay visible.</div>'
+      + '</body></html>';
+    await waitFor(() => {
+      try {
+        const doc = iframe.contentDocument;
+        return doc && doc.documentElement ? doc : null;
+      } catch (e) { return null; }
+    }, 2000, 30);
+    let doc = null;
+    try {
+      doc = iframe.contentDocument;
+      doc.open();
+      doc.write(html);
+      doc.close();
+    } catch (e) {
+      updateCheck('blank', state.expectedIds.length ? 'fail' : 'warn', 'could not write into about:blank frame: ' + e.message, { error: String(e) });
+      return;
+    }
+    const res = await waitHidden(doc, state.expectedIds, 4000);
+    const verdict = judge(res);
+    updateCheck('blank', verdict.status,
+      describeInfo(res, state.expectedIds, res.elapsed) + (verdict.note ? ' — ' + verdict.note : ''),
+      { elapsedToHiddenMs: res.elapsed, hidden: res.hidden, total: res.total, controlVisible: res.controlVisible, missingSelectors: res.missingSelectors, items: res.items });
+  }
+
+  // ---------------------------------------------------------------------
+  // srcdoc iframe
+  // ---------------------------------------------------------------------
+  async function runSrcdoc() {
+    updateCheck('srcdoc', 'running', 'Creating srcdoc iframe…');
+    const iframe = addTile('frame-srcdoc', 'srcdoc iframe — same-origin markup');
+    const html = '<!doctype html><html><head><meta charset="utf-8"><style>' + FRAME_COMPACT_CSS + '</style></head><body>'
+      + '<div id="child-decoys">' + decoysHtml() + '</div>'
+      + '<div id="child-control" class="control" data-control="1">srcdoc frame control — must stay visible.</div>'
+      + '</body></html>';
+    iframe.srcdoc = html;
+    const loaded = await waitFor(() => {
+      try {
+        const doc = iframe.contentDocument;
+        if (!doc || !doc.getElementById('child-decoys')) return null;
+        return doc;
+      } catch (e) { return null; }
+    }, 4000, 50);
+    if (!loaded.ok) {
+      updateCheck('srcdoc', state.expectedIds.length ? 'fail' : 'warn', 'srcdoc iframe did not become ready', {});
+      return;
+    }
+    const doc = loaded.value;
+    const res = await waitHidden(doc, state.expectedIds, 4000);
+    const verdict = judge(res);
+    updateCheck('srcdoc', verdict.status,
+      describeInfo(res, state.expectedIds, res.elapsed) + (verdict.note ? ' — ' + verdict.note : ''),
+      { elapsedToHiddenMs: res.elapsed, hidden: res.hidden, total: res.total, controlVisible: res.controlVisible, missingSelectors: res.missingSelectors, items: res.items });
+  }
+
+  // ---------------------------------------------------------------------
+  // sandbox iframe
+  // ---------------------------------------------------------------------
+  async function runSandbox() {
+    updateCheck('sandbox', 'running', 'Creating sandboxed srcdoc iframe and waiting for postMessage…');
+    const iframe = addTile('frame-sandbox', 'Sandboxed srcdoc iframe — opaque origin via postMessage', 'sandbox-status');
+    state.sandboxLast = null;
+    const script = '(' + sandboxScript.toString() + ')();';
+    const html = '<!doctype html><html><head><meta charset="utf-8"><style>' + FRAME_COMPACT_CSS + '</style></head><body>'
+      + '<div id="child-decoys">' + decoysHtml() + '</div>'
+      + '<div id="child-control" class="control" data-control="1">Sandbox frame control — must stay visible.</div>'
+      + '<scr' + 'ipt>' + script + '</scr' + 'ipt>'
+      + '</body></html>';
+    iframe.setAttribute('sandbox', 'allow-scripts');
+    iframe.srcdoc = html;
+
+    const pingTimer = setInterval(() => {
+      try { iframe.contentWindow.postMessage({ type: 'ag-adv-sandbox-ping' }, '*'); } catch (e) { /* ignore */ }
+    }, 200);
+    try {
+      const res = await waitFor(() => {
+        const report = state.sandboxLast && state.sandboxLast.report;
+        if (!report) return false;
+        if (!state.expectedIds.length) return report.total > 0 && report.controlVisible ? state.sandboxLast : false;
+        return reportMeets(report, state.expectedIds) ? state.sandboxLast : false;
+      }, 6000, 100);
+
+      const last = state.sandboxLast;
+      if (!last || !last.report) {
+        updateCheck('sandbox', 'warn', 'sandbox iframe did not send a postMessage report', {});
+        return;
+      }
+      const report = last.report;
+      const missing = missingFromReport(report, state.expectedIds);
+      const ok = reportMeets(report, state.expectedIds);
+      const statusEl = $('sandbox-status');
+      if (statusEl) {
+        statusEl.textContent = 'postMessage: ' + report.hidden + '/' + report.total + ' decoys hidden · control '
+          + (report.controlVisible ? 'visible' : 'HIDDEN');
+        statusEl.className = 'frame-status' + (ok ? ' ok' : ' err');
+      }
+      let status;
+      let note;
+      if (!state.expectedIds.length) {
+        status = 'warn';
+        note = 'baseline inactive — cannot judge';
+      } else if (ok) {
+        status = 'pass';
+        note = '';
+      } else {
+        status = 'fail';
+        const parts = [];
+        if (missing.length) parts.push('not hidden: ' + missing.join(', '));
+        if (!report.controlVisible) parts.push('control hidden');
+        note = parts.join('; ') || 'hiding was not applied in time';
+      }
+      updateCheck('sandbox', status,
+        describeInfo(report, state.expectedIds, res.elapsed) + (note ? ' — ' + note : ''),
+        { elapsedToHiddenMs: res.elapsed, report: report, missingSelectors: missing });
+    } finally {
+      clearInterval(pingTimer);
+    }
+  }
+
+  // ---------------------------------------------------------------------
+  // SPA history.pushState inside iframe
+  // ---------------------------------------------------------------------
+  async function runSpa() {
+    updateCheck('spa', 'running', 'Creating iframe that calls history.pushState and adds decoys…');
+    const iframe = addTile('frame-spa', 'SPA iframe — history.pushState + new decoys');
+    iframe.src = frameUrl({ frame: 'spa' });
+    const ready = await waitFor(() => {
+      try {
+        const doc = iframe.contentDocument;
+        if (!doc || doc.documentElement.getAttribute('data-frame-ready') !== '1') return null;
+        return doc;
+      } catch (e) { return null; }
+    }, 5000, 50);
+    if (!ready.ok) {
+      updateCheck('spa', state.expectedIds.length ? 'fail' : 'warn', 'SPA iframe did not become ready', {});
+      return;
+    }
+    const doc = ready.value;
+    const before = await waitHidden(doc, state.expectedIds, 3000);
+
+    const step1 = await waitFor(() => {
+      try {
+        const d = doc;
+        const hasUrl = d.defaultView.location.search.indexOf('spa=step1') !== -1;
+        const newNode = d.querySelector('[data-spa-new="spa-new-1"]');
+        if (!hasUrl || !newNode) return null;
+        const hidden = hiddenOf(d, newNode);
+        const baseHidden = expectedAllHidden(d, state.expectedIds);
+        return { hidden: hidden, baseHidden: baseHidden, info: inspectChild(d) };
+      } catch (e) { return null; }
+    }, 5000, 100);
+
+    const step2 = await waitFor(() => {
+      try {
+        const d = doc;
+        const done = d.documentElement.getAttribute('data-spa-done') === '1';
+        const hasUrl = d.defaultView.location.search.indexOf('spa=step2') !== -1;
+        const n1 = d.querySelector('[data-spa-new="spa-new-1"]');
+        const n2 = d.querySelector('[data-spa-new="spa-new-2"]');
+        if (!done || !hasUrl || !n1 || !n2) return null;
+        return {
+          new1Hidden: hiddenOf(d, n1),
+          new2Hidden: hiddenOf(d, n2),
+          baseHidden: expectedAllHidden(d, state.expectedIds),
+          info: inspectChild(d)
+        };
+      } catch (e) { return null; }
+    }, 5000, 100);
+
+    function hiddenOf(d, el) {
+      const cs = d.defaultView.getComputedStyle(el);
+      return cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity || '1') === 0;
+    }
+    function expectedAllHidden(d, ids) {
+      if (!ids.length) return true;
+      const info = inspectChild(d);
+      const hiddenSet = new Set(info.items.filter((i) => i.hidden).map((i) => i.id));
+      return ids.every((id) => hiddenSet.has(id));
+    }
+
+    let status;
+    let note;
+    if (!state.expectedIds.length) {
+      status = 'warn';
+      note = 'baseline inactive — cannot judge';
+    } else if (before.ok && step1.ok && step2.ok
+      && step1.value.hidden && step1.value.baseHidden
+      && step2.value.new1Hidden && step2.value.new2Hidden && step2.value.baseHidden) {
+      status = 'pass';
+      note = '';
+    } else {
+      status = 'fail';
+      const parts = [];
+      if (!before.ok) parts.push('before pushState: ' + judge(before).note);
+      if (!step1.ok) parts.push('step1 timeout');
+      else {
+        if (!step1.value.baseHidden) parts.push('existing decoys not hidden after step1');
+        if (!step1.value.hidden) parts.push('new decoy not hidden after step1');
+      }
+      if (!step2.ok) parts.push('step2 timeout');
+      else {
+        if (!step2.value.baseHidden) parts.push('existing decoys not hidden after step2');
+        if (!step2.value.new1Hidden) parts.push('spa-new-1 not hidden after step2');
+        if (!step2.value.new2Hidden) parts.push('spa-new-2 not hidden after step2');
+      }
+      note = parts.join('; ');
+    }
+
+    const info = step2.ok ? step2.value.info : (step1.ok ? step1.value.info : inspectChild(doc));
+    const details = describeInfo(info, state.expectedIds)
+      + ' · before: ' + (state.expectedIds.length ? (before.ok ? 'hidden' : 'NOT hidden') : 'n/a (baseline inactive)')
+      + ' · step1: ' + (step1.ok ? (step1.value.hidden ? 'new decoy hidden' : 'new decoy visible') : 'timeout')
+      + ' · step2: ' + (step2.ok ? ((step2.value.new1Hidden && step2.value.new2Hidden) ? 'new decoys hidden' : 'new decoys visible') : 'timeout')
+      + (note ? ' — ' + note : '');
+    updateCheck('spa', status, details, {
+      before: { ok: before.ok, hidden: before.hidden, total: before.total },
+      step1: step1.ok ? { url: doc.defaultView.location.search, hidden: step1.value.hidden, baseHidden: step1.value.baseHidden } : null,
+      step2: step2.ok ? { url: doc.defaultView.location.search, new1Hidden: step2.value.new1Hidden, new2Hidden: step2.value.new2Hidden, baseHidden: step2.value.baseHidden } : null
+    });
+  }
+
+  // ---------------------------------------------------------------------
+  // Burst from inside iframe
+  // ---------------------------------------------------------------------
+  async function runBurst() {
+    updateCheck('burst', 'running', 'Waiting for the iframe to finish 52 requests…');
+    const errorsBefore = state.errors.length;
+    const lag = startLagMonitor();
+    const iframe = addTile('frame-burst', 'Burst iframe — 40 fetch + 12 image requests from inside');
+    iframe.src = frameUrl({ frame: 'burst' });
+    const done = await waitFor(() => {
+      try {
+        const doc = iframe.contentDocument;
+        if (!doc || doc.documentElement.getAttribute('data-burst-done') !== '1') return null;
+        return { doc: doc, win: doc.defaultView };
+      } catch (e) { return null; }
+    }, 15000, 100);
+    const lagStats = lag.stop();
+    if (!done.ok) {
+      updateCheck('burst', 'warn', 'iframe burst did not finish within 15 s', {});
+      return;
+    }
+    const doc = done.value.doc;
+    const burst = doc.defaultView.__burstResult || {};
+    const res = await waitHidden(doc, state.expectedIds, 3000);
+    const mainInfo = inspect(mainDecoys, mainControl, document);
+    const mainStillHidden = state.expectedIds.length
+      ? expectedMainHidden(mainInfo)
+      : null;
+    const errorsDelta = state.errors.length - errorsBefore;
+
+    function expectedMainHidden(info) {
+      const hiddenSet = new Set(info.items.filter((i) => i.hidden).map((i) => i.id));
+      return state.expectedIds.every((id) => hiddenSet.has(id)) && info.controlVisible;
+    }
+
+    let status;
+    let note;
+    if (!state.expectedIds.length) {
+      status = 'warn';
+      note = 'baseline inactive — cannot judge';
+    } else if (res.ok && mainStillHidden && errorsDelta === 0) {
+      status = 'pass';
+      note = '';
+    } else {
+      status = 'fail';
+      const parts = [];
+      if (!res.ok) parts.push('iframe: ' + judge(res).note);
+      if (!mainStillHidden) parts.push('main frame lost hiding');
+      if (errorsDelta) parts.push(errorsDelta + ' page error(s)');
+      note = parts.join('; ');
+    }
+
+    const details = 'iframe burst: ' + (burst.fetch || 0) + ' fetch + ' + (burst.image || 0) + ' images in '
+      + (burst.elapsedMs || 0) + ' ms'
+      + (burst.failed ? ' (' + burst.failed + ' failed)' : '')
+      + ' · max event-loop lag ' + lagStats.maxLag + ' ms'
+      + ' · iframe: ' + describeInfo(res, state.expectedIds, res.elapsed)
+      + ' · main still hidden: ' + (mainStillHidden === null ? 'n/a' : (mainStillHidden ? 'yes' : 'NO'))
+      + (note ? ' — ' + note : '');
+    updateCheck('burst', status, details, {
+      burst: burst,
+      maxEventLoopLagMs: lagStats.maxLag,
+      iframe: { elapsedToHiddenMs: res.elapsed, hidden: res.hidden, total: res.total, controlVisible: res.controlVisible, missingSelectors: res.missingSelectors },
+      mainStillHidden: mainStillHidden,
+      errorsDelta: errorsDelta
+    });
+  }
+
+  // ---------------------------------------------------------------------
+  // Removed frames while loading/navigating
+  // ---------------------------------------------------------------------
+  async function runRemoved() {
+    updateCheck('removed', 'running', 'Removing iframes during load and navigating frames mid-load…');
+    const errorsBefore = state.errors.length;
+    const lag = startLagMonitor();
+    const started = performance.now();
+    let created = 0;
+    let removed = 0;
+    let navigated = 0;
+
+    const delays = [0, 3, 8, 15, 30, 60];
+    for (let i = 0; i < delays.length; i++) {
+      const iframe = document.createElement('iframe');
+      iframe.setAttribute('aria-hidden', 'true');
+      iframe.tabIndex = -1;
+      iframe.src = frameUrl({ frame: 'slow', i: 'rm-' + i, r: Date.now() + '-' + Math.random() });
+      offscreen.appendChild(iframe);
+      created++;
+      const delay = delays[i];
+      setTimeout(() => {
+        if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
+        removed++;
+      }, delay);
+      await sleep(4);
+    }
+
+    // Start loading, navigate to another URL mid-load, then remove.
+    for (let i = 0; i < 4; i++) {
+      const iframe = document.createElement('iframe');
+      iframe.setAttribute('aria-hidden', 'true');
+      iframe.tabIndex = -1;
+      iframe.src = frameUrl({ frame: 'slow', i: 'nav-a-' + i, r: Date.now() + '-' + Math.random() });
+      offscreen.appendChild(iframe);
+      created++;
+      iframe.addEventListener('load', () => { /* expected maybe not to fire before navigation */ }, { once: true });
+      setTimeout(() => {
+        try { iframe.src = frameUrl({ frame: 'slow', i: 'nav-b-' + i, r: Date.now() + '-' + Math.random() }); } catch (e) { /* ignore */ }
+        navigated++;
+      }, 4 + i * 2);
+      setTimeout(() => {
+        if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
+        removed++;
+      }, 18 + i * 4);
+      await sleep(4);
+    }
+
+    await sleep(1200);
+    const lagStats = lag.stop();
+    const elapsed = Math.round(performance.now() - started);
+
+    const mainInfo = inspect(mainDecoys, mainControl, document);
+    let mainStillHidden = null;
+    if (state.expectedIds.length) {
+      const hiddenSet = new Set(mainInfo.items.filter((i) => i.hidden).map((i) => i.id));
+      mainStillHidden = state.expectedIds.every((id) => hiddenSet.has(id)) && mainInfo.controlVisible;
+    }
+
+    const afterFrame = document.createElement('iframe');
+    afterFrame.id = 'frame-after-removed';
+    afterFrame.title = 'After removed frames';
+    afterFrame.src = frameUrl({ frame: 'after-removed' });
+    offscreen.appendChild(afterFrame);
+    const afterLoaded = await waitFor(() => {
+      try {
+        const doc = afterFrame.contentDocument;
+        if (!doc || doc.documentElement.getAttribute('data-frame-ready') !== '1') return null;
+        return doc;
+      } catch (e) { return null; }
+    }, 5000, 50);
+    let afterRes = null;
+    if (afterLoaded.ok) afterRes = await waitHidden(afterLoaded.value, state.expectedIds, 4000);
+    if (afterFrame.parentNode) afterFrame.parentNode.removeChild(afterFrame);
+
+    const errorsDelta = state.errors.length - errorsBefore;
+    let status;
+    let note;
+    if (!state.expectedIds.length) {
+      status = 'warn';
+      note = 'baseline inactive — cannot judge';
+    } else if (afterRes && afterRes.ok && mainStillHidden !== false && errorsDelta === 0) {
+      status = 'pass';
+      note = '';
+    } else {
+      status = 'fail';
+      const parts = [];
+      if (!afterRes) parts.push('after-removed frame did not load');
+      else if (!afterRes.ok) parts.push('after-removed: ' + judge(afterRes).note);
+      if (mainStillHidden === false) parts.push('main frame lost hiding');
+      if (errorsDelta) parts.push(errorsDelta + ' page error(s)');
+      note = parts.join('; ');
+    }
+
+    const afterText = afterRes ? describeInfo(afterRes, state.expectedIds, afterRes.elapsed) : 'after-removed frame did not load';
+    const details = created + ' frames, ' + removed + ' removed, ' + navigated + ' navigated mid-load'
+      + ' · ' + elapsed + ' ms · max event-loop lag ' + lagStats.maxLag + ' ms'
+      + ' · after-removed: ' + afterText
+      + ' · main still hidden: ' + (mainStillHidden === null ? 'n/a' : (mainStillHidden ? 'yes' : 'NO'))
+      + ' · page errors: ' + errorsDelta
+      + (note ? ' — ' + note : '');
+    updateCheck('removed', status, details, {
+      framesCreated: created,
+      framesRemoved: removed,
+      framesNavigated: navigated,
+      elapsedMs: elapsed,
+      maxEventLoopLagMs: lagStats.maxLag,
+      mainStillHidden: mainStillHidden,
+      errorsDelta: errorsDelta,
+      afterRemoved: afterRes ? {
+        elapsedToHiddenMs: afterRes.elapsed,
+        hidden: afterRes.hidden,
+        total: afterRes.total,
+        controlVisible: afterRes.controlVisible,
+        missingSelectors: afterRes.missingSelectors
+      } : null
+    });
+  }
+
+  // ---------------------------------------------------------------------
+  // Verdict / reporting / run
+  // ---------------------------------------------------------------------
+  function computeVerdict() {
+    if (!state.baselineActive) {
+      return {
+        tone: 'warn', label: 'Cannot verify',
+        title: 'Element hiding is inactive in the main frame',
+        hint: 'No generic decoys were hidden in the dashboard. Enable AdGuard Base, check site exclusions, and reload. Other checks report warnings instead of false failures.'
+      };
+    }
+    if (state.errors.length) {
+      return {
+        tone: 'err', label: 'Page errors',
+        title: state.errors.length + ' page error(s) recorded',
+        hint: state.errors.slice(0, 3).map((e) => e.message).join(' | ')
+      };
+    }
+    const failed = CHECK_DEFS
+      .filter((c) => c.id !== 'baseline' && state.checks[c.id] && state.checks[c.id].status === 'fail')
+      .map((c) => c.title);
+    if (failed.length) {
+      return {
+        tone: 'err', label: 'Issue detected',
+        title: failed.length + ' check(s) failed',
+        hint: 'Failed: ' + failed.join(', ') + '. Review details and the manual background checks.'
+      };
+    }
+    const warned = CHECK_DEFS
+      .filter((c) => c.id !== 'baseline' && state.checks[c.id] && state.checks[c.id].status === 'warn')
+      .map((c) => c.title);
+    if (warned.length) {
+      return { tone: 'warn', label: 'Warnings', title: 'Checks finished with warnings', hint: 'Warnings: ' + warned.join(', ') + '.' };
+    }
+    return {
+      tone: 'ok', label: 'All checks passed',
+      title: 'Advanced iframe checks passed',
+      hint: 'Cross-origin, about:blank, srcdoc, sandbox, SPA, iframe burst and removed-frame scenarios hide the active decoys without page errors. Verify background CPU and console with about:processes / about:debugging.'
+    };
+  }
+
+  function applyVerdict(verdict) {
+    const badge = $('verdict-badge');
+    badge.className = 'badge ' + verdict.tone;
+    badge.textContent = verdict.label;
+    $('verdict-title').textContent = verdict.title;
+    $('verdict-hint').textContent = verdict.hint;
+  }
+
+  function buildReport() {
+    const copy = JSON.parse(JSON.stringify(state.raw || {}));
+    copy.verdict = computeVerdict();
+    copy.checks = {};
+    for (const def of CHECK_DEFS) copy.checks[def.id] = state.checks[def.id] || null;
+    copy.pageErrors = state.errors;
+    return copy;
+  }
+
+  async function runAll() {
+    if (state.running) return;
+    state.running = true;
+    const token = ++state.runToken;
+    const btn = $('run-btn');
+    btn.disabled = true;
+    btn.textContent = 'Running…';
+    setProgress('Starting checks…');
+    $('last-checked').textContent = '';
+    $('copy-status').textContent = '';
+    $('copy-status').className = 'status';
+
+    cleanupFrames();
+    state.checks = {};
+    for (const def of CHECK_DEFS) state.checks[def.id] = { status: 'pending', details: '—' };
+    state.expectedIds = [];
+    state.baselineActive = false;
+    state.raw = {
+      startedAt: nowIso(),
+      url: location.href,
+      protocol: location.protocol,
+      userAgent: navigator.userAgent,
+      engine: detectEngine(),
+      scenarios: {}
+    };
+    $('baseline-warning').classList.add('hidden');
+    $('baseline-warning').innerHTML = '';
+    renderChecks();
+    renderRaw();
+    applyVerdict({ tone: 'off', label: 'Running…', title: 'Running advanced checks', hint: 'Checking baseline and advanced frames…' });
+
+    try {
+      setProgress('Checking main frame baseline…');
+      await runBaseline();
+      if (token !== state.runToken) return;
+
+      setProgress('Checking cross-origin iframe…');
+      await runCrossOrigin();
+      if (token !== state.runToken) return;
+
+      setProgress('Checking about:blank, srcdoc and sandbox iframes…');
+      await Promise.all([runBlank(), runSrcdoc(), runSandbox()]);
+      if (token !== state.runToken) return;
+
+      setProgress('Checking SPA pushState iframe…');
+      await runSpa();
+      if (token !== state.runToken) return;
+
+      setProgress('Waiting for burst from inside iframe…');
+      await runBurst();
+      if (token !== state.runToken) return;
+
+      setProgress('Checking removed frames while loading/navigating…');
+      await runRemoved();
+      if (token !== state.runToken) return;
+
+      const verdict = computeVerdict();
+      applyVerdict(verdict);
+      state.raw.finishedAt = nowIso();
+      state.raw.verdict = verdict;
+      renderRaw();
+
+      if (verdict.tone === 'ok') setProgress('All checks passed ✓', 'ok');
+      else if (verdict.tone === 'err') setProgress(verdict.title, 'err');
+      else setProgress(verdict.title);
+      $('last-checked').textContent = 'Checked at ' + new Date().toLocaleTimeString();
+    } catch (e) {
+      setProgress('Check run failed: ' + (e && e.message ? e.message : e), 'err');
+      applyVerdict({ tone: 'err', label: 'Run failed', title: 'The check script threw an error', hint: String(e && e.message ? e.message : e) });
+    } finally {
+      state.running = false;
+      btn.disabled = false;
+      btn.textContent = 'Run checks';
+    }
+  }
+
+  async function copyText(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch (e) {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        const ok = document.execCommand('copy');
+        ta.remove();
+        return ok;
+      } catch (e2) { return false; }
+    }
+  }
+
+  buildDecoys(mainDecoys, document);
+
+  if (!/^https?:$/.test(location.protocol)) $('protocol-warning').classList.remove('hidden');
+  if (detectEngine() !== 'firefox') {
+    const note = $('engine-note');
+    note.classList.remove('hidden');
+    note.innerHTML = '<b>Not Firefox.</b> These checks still exercise iframe cosmetics and frames in other browsers; the removed-frame retry and background CPU paths are Firefox MV2-specific.';
+  }
+
+  window.addEventListener('error', (event) => {
+    state.errors.push({ at: nowIso(), message: event.message || String(event.error || 'unknown error') });
+  });
+  window.addEventListener('unhandledrejection', (event) => {
+    state.errors.push({ at: nowIso(), message: 'unhandledrejection: ' + String(event.reason && event.reason.message ? event.reason.message : event.reason) });
+  });
+
+  $('run-btn').addEventListener('click', runAll);
+  $('copy-btn').addEventListener('click', async () => {
+    const status = $('copy-status');
+    const ok = await copyText(JSON.stringify(buildReport(), null, 2));
+    status.textContent = ok ? 'Copied ✓' : 'Clipboard blocked — select and copy from the raw results.';
+    status.className = 'status ' + (ok ? 'ok' : 'err');
+    setTimeout(() => { status.textContent = ''; status.className = 'status'; }, 2500);
+  });
+
+  renderChecks();
+  runAll();
+})();
+</script>
+</body>
+</html>

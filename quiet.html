@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Quiet page — idle loop and keep-alive manual check</title>
+<style>
+  body {
+    margin: 0; padding: 28px 16px 56px;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    background: #f4f6f9; color: #1c2430; line-height: 1.55;
+  }
+  .container { max-width: 820px; margin: 0 auto; }
+  h1 { margin: 0 0 6px; font-size: 1.55rem; }
+  .sub { color: #5b6673; font-size: 0.95rem; margin: 0 0 18px; }
+  .card {
+    background: #fff; border: 1px solid #e3e8ef; border-radius: 12px;
+    padding: 18px 20px; margin: 0 0 16px; box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04);
+  }
+  .card h2 { margin: 0 0 8px; font-size: 1.05rem; }
+  ol, ul { margin: 8px 0 0; padding-left: 22px; font-size: 0.9rem; }
+  li { margin-bottom: 8px; }
+  code {
+    font-family: ui-monospace, "Cascadia Code", Consolas, Menlo, monospace;
+    font-size: 0.85em; background: #f1f4f8; border: 1px solid #e3e8ef;
+    border-radius: 5px; padding: 1px 5px;
+  }
+  .expect { background: #e6f6ec; border: 1px solid #bfe3cc; border-radius: 8px; padding: 10px 12px; font-size: 0.86rem; margin-top: 12px; }
+  .note { color: #5b6673; font-size: 0.82rem; margin-top: 10px; }
+  a { color: #2563eb; }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>Quiet page</h1>
+  <p class="sub">
+    This page intentionally has no scripts, timers, images or network requests. Use it to check the
+    Firefox MV2 event page idle timeout, keep-alive heartbeat, background reload and keep-alive port
+    reconnect in the extension background console.
+  </p>
+
+  <section class="card">
+    <h2>1. Idle loop with a short event page timeout</h2>
+    <ol>
+      <li>In Firefox open <code>about:config</code>, create or set the integer pref
+        <code>extensions.background.idle.timeout</code> to <code>15000</code> (15 seconds).</li>
+      <li>Open <code>about:debugging</code> → <b>This Firefox</b> → <b>AdGuard</b> → <b>Inspect</b> → <b>Console</b>.
+        Note the <code>[ext.Engine.start]</code> line after the extension starts or reloads.</li>
+      <li>Open this page (<code>quiet.html</code>) in a normal tab and leave it completely idle for 60–90 seconds.</li>
+      <li>Also open <code>about:processes</code> and watch the <b>Extensions</b> process CPU usage while the page is idle.</li>
+    </ol>
+    <div class="expect">
+      <b>Expected:</b> <code>[ext.Engine.start]</code> is logged once per extension start and does not repeat
+      every ~16 seconds while the page is idle. The keep-alive content script sends a small message over the
+      keep-alive port every 10 seconds; ConnectionHandler ignores it by <code>port.name</code> (the message
+      actually contains the string <code>keep-alive</code>, not an empty payload), so there are no
+      <code>ConnectionHandler</code> errors on keep-alive messages. Extensions CPU stays low without periodic spikes.
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>2. Reload the background / event page and keep-alive reconnect</h2>
+    <ol>
+      <li>With this quiet page open, go to <code>about:debugging</code> → <b>This Firefox</b> → <b>AdGuard</b> and press <b>Reload</b>.</li>
+      <li>Inspect the background console again. Note the new <code>[ext.Engine.start]</code>.</li>
+      <li>Reload this quiet page (or open a new tab with it). The content script reconnects the keep-alive port.</li>
+      <li>Leave it idle for another 60–90 seconds and check the console and <code>about:processes</code>.</li>
+    </ol>
+    <div class="expect">
+      <b>Expected:</b> one new <code>[ext.Engine.start]</code> after the manual extension reload, then no repeats from
+      the idle loop. Keep-alive reconnect after the background reload works without repeated keep-alive /
+      <code>ConnectionHandler</code> errors and without a growing number of message logs or CPU spikes.
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>3. Close/reopen the page and BFCache note</h2>
+    <ul>
+      <li>Close the quiet tab and open it again: the content script reconnects the keep-alive port without errors.</li>
+      <li>For Back/Forward cache checks, use <a href="bfcache-a.html">bfcache-a.html</a> and <a href="bfcache-b.html">bfcache-b.html</a>.
+        After returning with Back, check the background console for duplicate keep-alive heartbeats, repeated
+        <code>[ext.Engine.start]</code> entries and CPU spikes in <code>about:processes</code>.</li>
+      <li>See <a href="README.md">README.md</a> for the full manual checklist covering background console,
+        <code>about:processes</code>, idle timeout, keep-alive reconnect and BFCache.</li>
+    </ul>
+  </section>
+</div>
+</body>
+</html>

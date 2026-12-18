@@ -1,0 +1,1301 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>AdGuard user-rule checks (scriptlets, exceptions, URL rules)</title>
+<script>
+(function () {
+  'use strict';
+  var frame = new URLSearchParams(location.search).get('frame');
+  document.documentElement.setAttribute('data-mode', frame ? 'frame' : 'dashboard');
+  if (frame) document.documentElement.setAttribute('data-frame-requested', frame);
+})();
+</script>
+<style>
+  :root {
+    --bg: #f4f6f9; --card: #ffffff; --border: #e3e8ef; --text: #1c2430; --muted: #5b6673;
+    --accent: #2563eb;
+    --ok-bg: #e6f6ec; --ok-fg: #0f7a3d;
+    --off-bg: #eef1f5; --off-fg: #5b6673;
+    --warn-bg: #fdf3e3; --warn-fg: #a15c07;
+    --err-bg: #fdeaea; --err-fg: #b42318;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 24px 16px 48px;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    background: var(--bg); color: var(--text); line-height: 1.5;
+  }
+  .container { max-width: 980px; margin: 0 auto; }
+  header h1 { margin: 0 0 4px; font-size: 1.55rem; }
+  header p { margin: 0 0 8px; color: var(--muted); font-size: 0.95rem; }
+  .card {
+    background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+    padding: 20px; margin: 0 0 16px; box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04);
+  }
+  .card h2 { margin: 0 0 4px; font-size: 1.05rem; }
+  .card h3 { margin: 14px 0 4px; font-size: 0.92rem; }
+  .card .sub { margin: 0 0 14px; color: var(--muted); font-size: 0.85rem; }
+  .verdict {
+    display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+    padding: 14px 16px; border-radius: 10px;
+    background: #fbfcfe; border: 1px solid var(--border); margin-top: 14px;
+  }
+  .verdict .title { font-weight: 700; font-size: 1.02rem; }
+  .verdict .hint { color: var(--muted); font-size: 0.85rem; }
+  .badge {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 4px 10px; border-radius: 999px;
+    font-size: 0.8rem; font-weight: 600; white-space: nowrap;
+  }
+  .badge::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+  .badge.ok  { background: var(--ok-bg);  color: var(--ok-fg); }
+  .badge.off { background: var(--off-bg); color: var(--off-fg); }
+  .badge.warn{ background: var(--warn-bg); color: var(--warn-fg); }
+  .badge.err { background: var(--err-bg); color: var(--err-fg); }
+  button {
+    font: inherit; font-size: 0.9rem; font-weight: 600;
+    color: #fff; background: var(--accent);
+    border: 0; border-radius: 8px; padding: 9px 16px; cursor: pointer;
+  }
+  button:hover { filter: brightness(1.06); }
+  button:disabled { opacity: 0.55; cursor: default; }
+  button.ghost { color: var(--text); background: transparent; border: 1px solid var(--border); font-weight: 500; }
+  button.small { font-size: 0.76rem; padding: 4px 9px; font-weight: 500; }
+  .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .status { font-size: 0.85rem; color: var(--muted); min-height: 1.2em; }
+  .status.err { color: var(--err-fg); }
+  .status.ok { color: var(--ok-fg); }
+  table { width: 100%; border-collapse: collapse; margin-top: 14px; font-size: 0.88rem; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid #eef1f5; vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.04em; }
+  td code, .mono, .rule { font-family: ui-monospace, "Cascadia Code", Consolas, Menlo, monospace; }
+  td code { font-size: 0.85em; }
+  td .note { display: block; color: var(--muted); font-size: 0.78rem; margin-top: 2px; }
+  td.details { font-size: 0.82rem; word-break: break-word; }
+  .rule-card {
+    border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px;
+    margin: 10px 0; background: #fbfcfe;
+  }
+  .rule-card .rule-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+  .rule-card .rule-title { font-weight: 700; font-size: 0.9rem; }
+  .rule-card .rule-desc { color: var(--muted); font-size: 0.8rem; margin: 4px 0 8px; }
+  .rule {
+    background: #10151d; color: #d8e0ea; border-radius: 8px; padding: 10px 12px;
+    font-size: 0.78rem; overflow-x: auto; margin: 8px 0 0; white-space: pre-wrap; word-break: break-word;
+  }
+  .hl { background: #fdf3e3; border: 1px solid #f0d9b0; border-radius: 8px; padding: 10px 12px; font-size: 0.85rem; margin-top: 12px; }
+  .err-box { background: #fdeaea; border: 1px solid #f3c6c6; border-radius: 8px; padding: 10px 12px; font-size: 0.85rem; margin-top: 12px; }
+  .note { color: var(--muted); font-size: 0.8rem; margin-top: 10px; }
+  details { margin-top: 12px; }
+  summary { cursor: pointer; color: var(--muted); font-size: 0.85rem; }
+  pre {
+    background: #10151d; color: #d8e0ea; border-radius: 10px; padding: 14px 16px;
+    font-size: 0.78rem; overflow-x: auto; margin: 10px 0 0;
+  }
+  .hidden { display: none; }
+  footer { text-align: center; color: var(--muted); font-size: 0.8rem; margin-top: 8px; }
+  .decoy {
+    border: 1px dashed #93c5fd; background: #eff6ff; color: #1d4ed8;
+    border-radius: 6px; padding: 4px 8px; margin: 4px 0; font-size: 12px;
+    line-height: 1.35; min-height: 22px;
+  }
+  .control {
+    border: 1px solid #86efac; background: #f0fdf4; color: #166534;
+    border-radius: 6px; padding: 5px 8px; margin: 6px 0; font-size: 12px;
+  }
+  .frames-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; }
+  .frame-tile { border: 1px solid var(--border); border-radius: 10px; overflow: hidden; background: #fff; }
+  .frame-tile .frame-title {
+    font-size: 0.76rem; color: var(--muted); padding: 6px 10px;
+    border-bottom: 1px solid var(--border); background: #fbfcfe;
+  }
+  .frame-tile iframe { display: block; width: 100%; height: 150px; border: 0; background: #fff; }
+  html[data-mode="frame"] #dashboard { display: none; }
+  html:not([data-mode="frame"]) #child-root { display: none; }
+  html[data-mode="frame"] body { padding: 0; background: #fff; }
+  #child-root { padding: 8px 10px; font-size: 12px; }
+  .child-label { font-size: 11px; color: #5b6673; margin-bottom: 4px; font-family: ui-monospace, Consolas, Menlo, monospace; }
+  @media (max-width: 620px) { header h1 { font-size: 1.28rem; } .card { padding: 16px; } }
+</style>
+</head>
+<body>
+<div id="dashboard" class="container">
+  <header>
+    <h1>AdGuard user-rule checks</h1>
+    <p>
+      Checks that need temporary user rules: JavaScript injection / scriptlets in main frame and iframe,
+      <code>$generichide</code> / <code>$specifichide</code> / <code>$elemhide</code> exceptions,
+      URL-dependent <code>$path</code> rules across iframe A→B, and SPA <code>history.pushState</code>.
+      Add the rules below, reload this page, and run checks.
+    </p>
+  </header>
+
+  <div id="protocol-warning" class="err-box hidden">
+    <b>This page is opened from <code>file://</code>.</b>
+    AdGuard filtering may be inactive on local files. Serve this folder over HTTP instead:
+    <div class="note"><code>python -m http.server 8000</code> → <code>http://localhost:8000/rules.html</code></div>
+  </div>
+  <div id="engine-note" class="hl hidden"></div>
+
+  <section class="card">
+    <h2>Summary</h2>
+    <p class="sub">Some checks below require temporary user rules: JavaScript injection / scriptlets, cosmetic exceptions and URL-dependent <code>$path</code> rules have no reliable default rules for this test page. Checks that need a rule report a warning, not a false Pass, until the rule is active.</p>
+    <div class="row">
+      <button id="run-btn">Run checks</button>
+      <span id="run-status" class="status">Starting…</span>
+      <span id="last-checked" class="status"></span>
+    </div>
+    <div id="verdict-box" class="verdict">
+      <span id="verdict-badge" class="badge off">Checking…</span>
+      <div>
+        <div id="verdict-title" class="title">—</div>
+        <div id="verdict-hint" class="hint">—</div>
+      </div>
+    </div>
+    <div id="baseline-warning" class="err-box hidden"></div>
+  </section>
+
+  <section class="card">
+    <h2>Temporary user rules</h2>
+    <p class="sub">
+      Add these in AdGuard → Settings → Filter lists → Custom filters / User rules (or the filter editor),
+      save, then reload this page. Remove them after testing. Rules use this page's host:
+      <code id="host-label">—</code>.
+    </p>
+
+    <div class="rule-card">
+      <div class="rule-head">
+        <span class="rule-title">1. JavaScript injection + scriptlet (applyJs)</span>
+        <button class="ghost small" data-copy-rule="rule-js">Copy</button>
+      </div>
+      <div class="rule-desc">No default generic scriptlet/JS rule targets an arbitrary test page, so this check <b>requires a temporary user rule</b>. Injected once per document into the main frame and every same-origin iframe; hit counter must stay 1 (not duplicated).</div>
+      <pre class="rule" id="rule-js"></pre>
+      <div class="rule-desc" style="margin-top:8px">Expected: <code>window.__agAdvJsHits === 1</code>, <code>window.__agAdvJsMarker === 'js-injection-applied'</code>, <code>window.__agAdvScriptlet === 'scriptlet-ok'</code> in both main frame and iframe.</div>
+    </div>
+
+    <div class="rule-card">
+      <div class="rule-head">
+        <span class="rule-title">2. Specific decoy + cosmetic exception (test one at a time)</span>
+        <button class="ghost small" data-copy-rule="rule-exc">Copy</button>
+      </div>
+      <div class="rule-desc">Add the specific rule, then add exactly one exception line. Expected signatures:</div>
+      <pre class="rule" id="rule-exc"></pre>
+      <div class="rule-desc" style="margin-top:8px">
+        <code>$generichide</code>: generic decoys visible, specific decoy hidden.<br>
+        <code>$specifichide</code>: generic decoys hidden, specific decoy visible.<br>
+        <code>$elemhide</code>: generic and specific decoys visible (keep the rules from section 1 active as filtering evidence).<br>
+        For <code>$specifichide</code> and <code>$elemhide</code>, first reload once with only <code>host##.specific-decoy</code> (no exception) so the page remembers the specific rule was active, then add the exception and reload again. All exception variants are checked in main frame and iframe; only the active one will report Pass.
+      </div>
+    </div>
+
+    <div class="rule-card">
+      <div class="rule-head">
+        <span class="rule-title">3. URL-dependent $path rule (iframe A→B)</span>
+        <button class="ghost small" data-copy-rule="rule-path">Copy</button>
+      </div>
+      <div class="rule-desc">Hides <code>.url-path-decoy</code> only while the iframe URL contains <code>frame=path-a</code>; in path-b it must become visible, then hidden again when returning to path-a.</div>
+      <pre class="rule" id="rule-path"></pre>
+    </div>
+
+    <div class="rule-card">
+      <div class="rule-head">
+        <span class="rule-title">4. Optional: $path rule for SPA pushState</span>
+        <button class="ghost small" data-copy-rule="rule-spa">Copy</button>
+      </div>
+      <div class="rule-desc">Hides <code>.spa-path-decoy</code> only after <code>history.pushState</code> changes the URL to contain <code>spa=on</code>. The SPA check also verifies existing and new generic decoys remain hidden without this rule.</div>
+      <pre class="rule" id="rule-spa"></pre>
+    </div>
+
+    <div class="note">The <code>$path</code> patterns above are regular expressions matched against the path and query string. User rules are temporary test rules; keep them only while testing.</div>
+  </section>
+
+  <section class="card">
+    <h2>Main frame baseline and decoys</h2>
+    <p class="sub">
+      Generic decoys (including an extended CSS decoy) plus a specific decoy <code>.specific-decoy</code> that appears only when the specific user rule is added.
+      Filtering evidence exists if any generic decoy is hidden, the specific decoy is hidden, or the JS markers are present.
+    </p>
+    <div id="main-decoys"></div>
+    <div id="main-specific" class="specific-decoy decoy" data-rule-decoy="specific">AD DECOY — specific: div.specific-decoy (requires user rule)</div>
+    <div id="main-control" class="control" data-control="1">Main frame control — must stay visible.</div>
+  </section>
+
+  <section class="card">
+    <h2>Checks</h2>
+    <table>
+      <thead>
+        <tr>
+          <th style="width:22%">Check</th>
+          <th style="width:28%">What it covers</th>
+          <th style="width:10%">Result</th>
+          <th style="width:40%">Details</th>
+        </tr>
+      </thead>
+      <tbody id="checks"></tbody>
+    </table>
+    <details>
+      <summary>Raw results (JSON)</summary>
+      <pre id="raw-results">—</pre>
+    </details>
+  </section>
+
+  <section class="card">
+    <h2>Test frames (visual preview)</h2>
+    <p class="sub">Blue dashed blocks are ad decoys; green is the control. The path iframe navigates from path-a to path-b and back to path-a during the URL rule check.</p>
+    <div class="frames-grid" id="frames-grid"></div>
+  </section>
+
+  <section class="card">
+    <h2>Related manual pages</h2>
+    <p class="sub">
+      Use <a href="quiet.html">quiet.html</a> for idle timeout, keep-alive reconnect, background reload and
+      <code>[ext.Engine.start]</code> checks; use <a href="bfcache-a.html">bfcache-a.html</a> for Back/Forward cache checks;
+      see <a href="iframe.html">iframe.html</a> and <a href="iframe-advanced.html">iframe-advanced.html</a> for frame filtering checks.
+      During the iframe burst and removed-frame scenarios in those pages, watch <code>about:processes</code> and the background console in <code>about:debugging</code>.
+    </p>
+  </section>
+
+  <section class="card">
+    <div class="row">
+      <button id="copy-btn" class="ghost">Copy report as JSON</button>
+      <span id="copy-status" class="status"></span>
+    </div>
+  </section>
+
+  <footer>Runs in your browser. User rules apply only in the installed extension and are not stored by this page.</footer>
+</div>
+
+<div id="child-root">
+  <div id="child-label" class="child-label">frame</div>
+  <div id="child-decoys"></div>
+  <div id="child-specific" class="specific-decoy decoy" data-rule-decoy="specific">AD DECOY — specific: div.specific-decoy (requires user rule)</div>
+  <div id="child-url" class="url-path-decoy decoy" data-rule-decoy="url-path">AD DECOY — URL path: div.url-path-decoy (requires $path user rule)</div>
+  <div id="child-spa" class="spa-path-decoy decoy hidden" data-rule-decoy="spa-path">AD DECOY — SPA path: div.spa-path-decoy (requires $path user rule)</div>
+  <div id="child-control" class="control" data-control="1">Frame control content — must stay visible.</div>
+</div>
+
+<noscript>
+  <div class="container"><div class="err-box">JavaScript is disabled, so the checks cannot run.</div></div>
+</noscript>
+
+<script>
+(function () {
+  'use strict';
+
+  const $ = (id) => document.getElementById(id);
+
+  const DECOYS = [
+    {
+      id: 'adsbygoogle',
+      tag: 'ins',
+      className: 'adsbygoogle',
+      attrs: { 'data-ad-slot': '1234567890', 'data-ad-client': 'ca-pub-1234567890123456' },
+      label: 'ins.adsbygoogle[data-ad-slot]'
+    },
+    { id: 'ad-slot', tag: 'div', className: 'ad-slot', label: 'div.ad-slot' },
+    { id: 'ad-wrapper', tag: 'div', className: 'ad-wrapper', label: 'div.ad-wrapper' },
+    { id: 'textad', tag: 'div', className: 'textad', label: 'div.textad' },
+    { id: 'ad-rect', tag: 'div', className: 'ad-rect', label: 'div.ad-rect' },
+    { id: 'ads-rect', tag: 'div', className: 'ads-rect', label: 'div.ads-rect' },
+    { id: 'ad-lb', tag: 'div', className: 'ad-lb', label: 'div.ad-lb' },
+    { id: 'ad-space', tag: 'div', className: 'ad-space', label: 'div.ad-space' },
+    {
+      id: 'ext-css-video-link',
+      kind: 'extended',
+      label: 'extended CSS: .video-info > div.video-link:has(> b > a[target="_blank"][rel="sponsored"])'
+    }
+  ];
+
+  const IS_FRAME = document.documentElement.getAttribute('data-mode') === 'frame';
+
+  function buildDecoys(container) {
+    container.innerHTML = '';
+    for (const d of DECOYS) {
+      if (d.kind === 'extended') {
+        const info = document.createElement('div');
+        info.className = 'video-info';
+        const link = document.createElement('div');
+        link.className = 'video-link decoy';
+        link.setAttribute('data-decoy', d.id);
+        const b = document.createElement('b');
+        const a = document.createElement('a');
+        a.href = 'https://example.com/';
+        a.target = '_blank';
+        a.rel = 'sponsored';
+        a.textContent = 'AD DECOY — ' + d.label;
+        b.appendChild(a);
+        link.appendChild(b);
+        info.appendChild(link);
+        container.appendChild(info);
+        continue;
+      }
+      const el = document.createElement(d.tag);
+      el.className = d.className + ' decoy';
+      if (d.attrs) {
+        for (const key of Object.keys(d.attrs)) el.setAttribute(key, d.attrs[key]);
+      }
+      el.setAttribute('data-decoy', d.id);
+      el.textContent = 'AD DECOY — ' + d.label;
+      container.appendChild(el);
+    }
+  }
+
+  function frameUrl(params) {
+    const u = new URL(location.href);
+    u.search = '';
+    u.hash = '';
+    for (const key of Object.keys(params)) u.searchParams.set(key, String(params[key]));
+    return u.href;
+  }
+
+  function sleep(ms) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+
+  function waitFor(predicate, timeoutMs, intervalMs) {
+    const step = intervalMs || 50;
+    const start = performance.now();
+    return new Promise((resolve) => {
+      const check = () => {
+        let value = false;
+        try { value = predicate(); } catch (e) { value = false; }
+        const elapsed = performance.now() - start;
+        if (value) { resolve({ ok: true, value: value, elapsed: elapsed }); return; }
+        if (elapsed >= timeoutMs) { resolve({ ok: false, value: null, elapsed: elapsed }); return; }
+        setTimeout(check, step);
+      };
+      check();
+    });
+  }
+
+  function isHidden(doc, el) {
+    if (!doc || !el) return false;
+    try {
+      const cs = doc.defaultView.getComputedStyle(el);
+      return cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity || '1') === 0;
+    } catch (e) { return false; }
+  }
+
+  function elementVisible(doc, el) {
+    if (!doc || !el) return false;
+    try {
+      const cs = doc.defaultView.getComputedStyle(el);
+      return cs.display !== 'none' && cs.visibility !== 'hidden'
+        && parseFloat(cs.opacity || '1') !== 0 && el.getClientRects().length > 0;
+    } catch (e) { return false; }
+  }
+
+  function inspect(doc) {
+    if (!doc) return { total: 0, hidden: 0, items: [], controlVisible: false, styleSheets: null };
+    const scope = doc.getElementById(IS_FRAME ? 'child-decoys' : 'main-decoys');
+    const control = doc.getElementById(IS_FRAME ? 'child-control' : 'main-control');
+    if (!scope || !doc.defaultView) {
+      return { total: 0, hidden: 0, items: [], controlVisible: false, styleSheets: null };
+    }
+    const items = Array.from(scope.querySelectorAll('[data-decoy]')).map((el) => {
+      const cs = doc.defaultView.getComputedStyle(el);
+      const hidden = cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity || '1') === 0;
+      return { id: el.getAttribute('data-decoy'), hidden: hidden, display: cs.display, visibility: cs.visibility };
+    });
+    let styleSheets = null;
+    try { styleSheets = doc.styleSheets.length; } catch (e) { /* ignore */ }
+    return {
+      total: items.length,
+      hidden: items.filter((i) => i.hidden).length,
+      items: items,
+      controlVisible: elementVisible(doc, control),
+      styleSheets: styleSheets
+    };
+  }
+
+  function inspectChildDecoys(doc) {
+    if (!doc) return { total: 0, hidden: 0, items: [], controlVisible: false, styleSheets: null };
+    const scope = doc.getElementById('child-decoys');
+    const control = doc.getElementById('child-control');
+    if (!scope || !doc.defaultView) {
+      return { total: 0, hidden: 0, items: [], controlVisible: false, styleSheets: null };
+    }
+    const items = Array.from(scope.querySelectorAll('[data-decoy]')).map((el) => {
+      const cs = doc.defaultView.getComputedStyle(el);
+      const hidden = cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity || '1') === 0;
+      return { id: el.getAttribute('data-decoy'), hidden: hidden, display: cs.display, visibility: cs.visibility };
+    });
+    let styleSheets = null;
+    try { styleSheets = doc.styleSheets.length; } catch (e) { /* ignore */ }
+    return {
+      total: items.length,
+      hidden: items.filter((i) => i.hidden).length,
+      items: items,
+      controlVisible: elementVisible(doc, control),
+      styleSheets: styleSheets
+    };
+  }
+
+  function childRole(doc) {
+    try { return doc.documentElement.getAttribute('data-frame-name') || ''; } catch (e) { return ''; }
+  }
+
+  function readJsState(win) {
+    const out = { hits: null, marker: null, scriptlet: null };
+    if (!win) return out;
+    try {
+      if (typeof win.__agAdvJsHits !== 'undefined') out.hits = win.__agAdvJsHits;
+    } catch (e) { /* ignore */ }
+    try {
+      if (typeof win.__agAdvJsMarker !== 'undefined') out.marker = win.__agAdvJsMarker;
+    } catch (e) { /* ignore */ }
+    try {
+      if (typeof win.__agAdvScriptlet !== 'undefined') out.scriptlet = win.__agAdvScriptlet;
+    } catch (e) { /* ignore */ }
+    return out;
+  }
+
+  // =====================================================================
+  // CHILD MODE
+  // =====================================================================
+  if (IS_FRAME) {
+    initChild();
+    return;
+  }
+
+  function initChild() {
+    const params = new URLSearchParams(location.search);
+    const name = params.get('frame') || 'child';
+    document.documentElement.setAttribute('data-frame-name', name);
+    document.title = 'frame: ' + name;
+    const label = $('child-label');
+    label.textContent = 'frame "' + name + '" · ' + location.pathname + location.search;
+    buildDecoys($('child-decoys'));
+    window.__frameInstance = name + '-' + Date.now() + '-' + Math.random().toString(36).slice(2);
+    document.documentElement.setAttribute('data-frame-ready', '1');
+    if (name === 'spa-rule') startSpa();
+  }
+
+  function addChildDecoy(id, className, text) {
+    const el = document.createElement('div');
+    el.className = className + ' decoy';
+    el.setAttribute('data-decoy', id);
+    el.textContent = text;
+    $('child-decoys').appendChild(el);
+  }
+
+  async function startSpa() {
+    await sleep(300);
+    history.pushState({ step: 1 }, '', '?frame=spa-rule&spa=on');
+    addChildDecoy('spa-new', 'ad-slot', 'AD DECOY — added after pushState');
+    const spaDecoy = $('child-spa');
+    spaDecoy.classList.remove('hidden');
+    document.documentElement.setAttribute('data-spa-done', '1');
+  }
+
+  // =====================================================================
+  // DASHBOARD MODE
+  // =====================================================================
+
+  const CHECK_DEFS = [
+    { id: 'evidence', title: 'Filtering evidence / baseline', covers: 'Generic decoys, specific decoy or JS markers show whether AdGuard cosmetic/JS filtering is active at all.' },
+    { id: 'js-main', title: 'JS injection in main frame', covers: 'User JavaScript rule and scriptlet apply once in the main frame (hit count stays 1).' },
+    { id: 'js-iframe', title: 'JS injection in iframe', covers: 'Same JavaScript rule and scriptlet apply once inside a same-origin iframe (applyJs in frame).' },
+    { id: 'generichide', title: '$generichide exception', covers: 'User rule @@…^$generichide disables generic rules; specific rule continues to hide.' },
+    { id: 'specifichide', title: '$specifichide exception', covers: 'User rule @@…^$specifichide disables specific rules; generic rules continue to hide.' },
+    { id: 'elemhide', title: '$elemhide exception', covers: 'User rule @@…^$elemhide disables all cosmetic rules.' },
+    { id: 'path-url', title: 'URL-dependent $path rule in iframe A→B', covers: 'User $path rule hides a decoy in path-a, not in path-b, and again on return to path-a.' },
+    { id: 'spa', title: 'SPA pushState persistence', covers: 'Existing and newly added generic decoys stay hidden after history.pushState inside the iframe.' },
+    { id: 'spa-path', title: 'URL-dependent $path rule after pushState', covers: 'Optional user $path rule hides a decoy after pushState changes the iframe URL to spa=on.' }
+  ];
+
+  const STATUS_STYLE = {
+    pending: { tone: 'off', label: 'Pending' },
+    running: { tone: 'off', label: 'Running…' },
+    pass: { tone: 'ok', label: 'Pass' },
+    fail: { tone: 'err', label: 'Fail' },
+    warn: { tone: 'warn', label: 'Warning' }
+  };
+
+  const SPECIFIC_SEEN_KEY = 'ag-rule-specific-decoy-seen';
+
+  const state = {
+    checks: {},
+    genericExpectedIds: [],
+    evidence: false,
+    specificRuleSeen: false,
+    running: false,
+    runToken: 0,
+    errors: [],
+    raw: null,
+    host: location.hostname
+  };
+
+  function readSpecificSeen() {
+    try { return localStorage.getItem(SPECIFIC_SEEN_KEY) === '1'; } catch (e) { return false; }
+  }
+
+  function markSpecificSeen() {
+    try { localStorage.setItem(SPECIFIC_SEEN_KEY, '1'); } catch (e) { /* ignore */ }
+  }
+
+  const mainDecoys = $('main-decoys');
+  const mainSpecific = $('main-specific');
+  const mainControl = $('main-control');
+  const framesGrid = $('frames-grid');
+
+  function nowIso() { return new Date().toISOString(); }
+
+  function detectEngine() {
+    const ua = navigator.userAgent;
+    if (/Firefox\/|FxiOS\//.test(ua)) return 'firefox';
+    if (/Edg\//.test(ua)) return 'edge';
+    if (/Chrome|Chromium|CriOS/.test(ua)) return 'chromium';
+    if (/AppleWebKit/.test(ua)) return 'webkit';
+    return 'unknown';
+  }
+
+  function setProgress(text, cls) {
+    const el = $('run-status');
+    el.textContent = text;
+    el.className = 'status' + (cls ? ' ' + cls : '');
+  }
+
+  function setCheck(id, status, details, raw) {
+    state.checks[id] = { status: status, details: details || '—' };
+    if (state.raw) state.raw.scenarios[id] = raw !== undefined ? raw : null;
+    renderChecks();
+    renderRaw();
+  }
+
+  function renderChecks() {
+    const tbody = $('checks');
+    tbody.innerHTML = '';
+    for (const def of CHECK_DEFS) {
+      const res = state.checks[def.id] || { status: 'pending', details: '—' };
+      const tr = document.createElement('tr');
+      const tdTitle = document.createElement('td');
+      const strong = document.createElement('b');
+      strong.textContent = def.title;
+      tdTitle.appendChild(strong);
+      const tdCovers = document.createElement('td');
+      const note = document.createElement('span');
+      note.className = 'note';
+      note.textContent = def.covers;
+      tdCovers.appendChild(note);
+      const tdResult = document.createElement('td');
+      const st = STATUS_STYLE[res.status] || STATUS_STYLE.pending;
+      const badge = document.createElement('span');
+      badge.className = 'badge ' + st.tone;
+      badge.textContent = st.label;
+      tdResult.appendChild(badge);
+      const tdDetails = document.createElement('td');
+      tdDetails.className = 'details';
+      tdDetails.textContent = res.details;
+      tr.append(tdTitle, tdCovers, tdResult, tdDetails);
+      tbody.appendChild(tr);
+    }
+  }
+
+  function renderRaw() {
+    $('raw-results').textContent = JSON.stringify(state.raw || {}, null, 2);
+  }
+
+  function addTile(id, title) {
+    const tile = document.createElement('div');
+    tile.className = 'frame-tile';
+    tile.setAttribute('data-generated', '1');
+    const head = document.createElement('div');
+    head.className = 'frame-title';
+    head.textContent = title;
+    tile.appendChild(head);
+    const iframe = document.createElement('iframe');
+    iframe.id = id;
+    iframe.title = title;
+    tile.appendChild(iframe);
+    framesGrid.appendChild(tile);
+    return iframe;
+  }
+
+  function cleanupFrames() {
+    for (const tile of Array.from(framesGrid.querySelectorAll('[data-generated="1"]'))) tile.remove();
+  }
+
+  function waitChild(iframe, role, timeoutMs) {
+    return waitFor(() => {
+      try {
+        const doc = iframe.contentDocument;
+        if (!doc || !doc.documentElement) return null;
+        if (doc.documentElement.getAttribute('data-frame-ready') !== '1') return null;
+        if (role && childRole(doc) !== role) return null;
+        return doc;
+      } catch (e) { return null; }
+    }, timeoutMs || 5000, 50);
+  }
+
+  function judgeGeneric(res, expectedIds) {
+    if (!expectedIds.length) return { status: 'warn', note: 'no generic hidden baseline (exception active?)' };
+    if (res.ok) return { status: 'pass', note: '' };
+    const missing = expectedIds.filter((id) => {
+      const item = res.items.find((x) => x.id === id);
+      return !item || !item.hidden;
+    });
+    const parts = [];
+    if (!res.total) parts.push('no decoys');
+    if (missing.length) parts.push('not hidden: ' + missing.join(', '));
+    if (!res.controlVisible) parts.push('control hidden');
+    return { status: 'fail', note: parts.join('; ') };
+  }
+
+  function waitChildHidden(doc, expectedIds, timeoutMs) {
+    const start = performance.now();
+    const res = waitFor(() => {
+      const info = inspectChildDecoys(doc);
+      if (!info.total || !info.controlVisible) return false;
+      if (!expectedIds.length) return true;
+      const hiddenIds = new Set(info.items.filter((i) => i.hidden).map((i) => i.id));
+      return expectedIds.every((id) => hiddenIds.has(id));
+    }, timeoutMs, 50);
+    return res.then((r) => {
+      const info = inspectChildDecoys(doc);
+      const hiddenIds = new Set(info.items.filter((i) => i.hidden).map((i) => i.id));
+      const missing = expectedIds.filter((id) => !hiddenIds.has(id));
+      return {
+        ok: r.ok && info.total > 0 && info.controlVisible && (expectedIds.length ? missing.length === 0 : true),
+        elapsed: Math.round(performance.now() - start),
+        hidden: info.hidden,
+        total: info.total,
+        items: info.items,
+        controlVisible: info.controlVisible,
+        styleSheets: info.styleSheets,
+        missingSelectors: missing
+      };
+    });
+  }
+
+  function describeMainRuleState(mainInfo, mainSpecificHidden, jsState) {
+    const genericHidden = mainInfo.hidden;
+    const specificHidden = mainSpecificHidden;
+    if (!state.evidence) return 'no filtering evidence';
+    if (jsState && (jsState.hits !== null || jsState.scriptlet !== null)) {
+      if (genericHidden === 0 && specificHidden) return 'generichide-like (generic visible, specific hidden)';
+      if (genericHidden > 0 && !specificHidden) return 'specifichide-like or specific rule missing';
+      if (genericHidden === 0 && !specificHidden) return 'elemhide-like or cosmetic rules inactive';
+      if (genericHidden > 0 && specificHidden) return 'default (generic + specific active)';
+    }
+    return 'generic hidden: ' + genericHidden + '/' + mainInfo.total + '; specific ' + (specificHidden ? 'hidden' : 'visible');
+  }
+
+  // ---------------------------------------------------------------------
+  // Baseline / evidence
+  // ---------------------------------------------------------------------
+  async function runEvidence() {
+    setCheck('evidence', 'running', 'Checking main frame decoys and JS markers…');
+    await waitFor(() => {
+      const info = inspect(document);
+      return info.total > 0 && (info.hidden > 0 || !info.controlVisible) ? info : false;
+    }, 2500, 50);
+    await sleep(150);
+
+    const info = inspect(document);
+    const infoSpecificHidden = isHidden(document, mainSpecific);
+    if (infoSpecificHidden) markSpecificSeen();
+    state.specificRuleSeen = readSpecificSeen();
+    const jsState = readJsState(window);
+    const hiddenIds = info.items.filter((i) => i.hidden).map((i) => i.id);
+    state.genericExpectedIds = hiddenIds;
+    const jsEvidence = jsState.hits !== null || jsState.scriptlet !== null;
+    state.evidence = info.hidden > 0 || infoSpecificHidden || jsEvidence;
+
+    const warning = $('baseline-warning');
+    if (!state.evidence) {
+      warning.classList.remove('hidden');
+      warning.innerHTML = '<b>No filtering evidence found.</b> Either AdGuard is inactive on this page, or all cosmetic rules are disabled and no test user rules are installed. Enable AdGuard Base, add the temporary user rules above, reload, and run checks again.';
+    } else {
+      warning.classList.add('hidden');
+      warning.innerHTML = '';
+    }
+
+    const details = 'generic hidden ' + info.hidden + '/' + info.total
+      + ' · specific ' + (infoSpecificHidden ? 'hidden' : 'visible')
+      + ' (rule seen active: ' + (state.specificRuleSeen ? 'yes' : 'no') + ')'
+      + ' · JS markers ' + (jsEvidence ? 'present' : 'absent')
+      + ' · control ' + (info.controlVisible ? 'visible' : 'HIDDEN');
+    setCheck('evidence', state.evidence ? 'pass' : 'warn',
+      details + (state.evidence ? '' : ' — no filtering evidence'),
+      {
+        genericHidden: info.hidden,
+        genericTotal: info.total,
+        genericExpectedIds: hiddenIds,
+        specificHidden: infoSpecificHidden,
+        specificRuleSeen: state.specificRuleSeen,
+        jsState: jsState,
+        controlVisible: info.controlVisible,
+        items: info.items
+      });
+  }
+
+  // ---------------------------------------------------------------------
+  // JS injection in main and iframe
+  // ---------------------------------------------------------------------
+  async function runJsChecks() {
+    const results = { main: readJsState(window), iframe: null };
+    const child = addTile('frame-js', 'JS injection / scriptlet iframe');
+    child.src = frameUrl({ frame: 'js' });
+    const loaded = await waitChild(child, 'js', 5000);
+    let childDoc = loaded.ok ? loaded.value : null;
+    if (childDoc) {
+      await waitFor(() => {
+        const s = readJsState(childDoc.defaultView);
+        return (s.hits !== null || s.scriptlet !== null || s.marker !== null) ? s : false;
+      }, 1500, 50);
+      await sleep(150);
+      results.iframe = readJsState(childDoc.defaultView);
+    }
+
+    function judgeJs(stateJs, label) {
+      const s = stateJs || { hits: null, marker: null, scriptlet: null };
+      const detail = label + ': hits=' + (s.hits === null ? 'none' : s.hits)
+        + ', marker=' + (s.marker === null ? 'none' : JSON.stringify(s.marker))
+        + ', scriptlet=' + (s.scriptlet === null ? 'none' : JSON.stringify(s.scriptlet));
+      if (s.hits === null && s.marker === null && s.scriptlet === null) {
+        return { status: 'warn', note: detail + ' — requires user rules above', detail: detail };
+      }
+      if (typeof s.hits === 'number' && s.hits > 1) {
+        return { status: 'fail', note: detail + ' — JS injected ' + s.hits + ' times (duplicated applyJs)', detail: detail };
+      }
+      if (s.hits !== 1 || s.marker !== 'js-injection-applied' || s.scriptlet !== 'scriptlet-ok') {
+        return { status: 'warn', note: detail + ' — partial user rule or unexpected value', detail: detail };
+      }
+      return { status: 'pass', note: detail, detail: detail };
+    }
+
+    if (!state.evidence) {
+      setCheck('js-main', 'warn', 'no filtering evidence — cannot judge', results);
+      setCheck('js-iframe', 'warn', 'no filtering evidence — cannot judge', results);
+      return;
+    }
+    const mainVerdict = judgeJs(results.main, 'main');
+    setCheck('js-main', mainVerdict.status, mainVerdict.note, { state: results.main });
+
+    if (!childDoc) {
+      setCheck('js-iframe', 'warn', 'JS iframe did not become ready', { state: results.iframe });
+      return;
+    }
+    const childBaseline = inspectChildDecoys(childDoc);
+    const iframeVerdict = judgeJs(results.iframe, 'iframe');
+    const childHiddenOk = state.genericExpectedIds.length
+      ? state.genericExpectedIds.every((id) => {
+        const item = childBaseline.items.find((x) => x.id === id);
+        return item && item.hidden;
+      })
+      : true;
+    let status = iframeVerdict.status;
+    let note = iframeVerdict.note;
+    if (!childHiddenOk && state.genericExpectedIds.length) {
+      status = status === 'fail' ? 'fail' : 'warn';
+      note += '; generic decoys not hidden in iframe';
+    }
+    if (!childBaseline.controlVisible) {
+      status = 'warn';
+      note += '; control hidden in iframe';
+    }
+    setCheck('js-iframe', status, note, { state: results.iframe, childBaseline: childBaseline });
+  }
+
+  // ---------------------------------------------------------------------
+  // Cosmetic exceptions
+  // ---------------------------------------------------------------------
+  async function runExceptions() {
+    const child = addTile('frame-exc', 'Exception checks iframe');
+    child.src = frameUrl({ frame: 'exc' });
+    const loaded = await waitChild(child, 'exc', 5000);
+    if (!loaded.ok) {
+      setCheck('generichide', 'warn', 'exception iframe did not become ready', {});
+      setCheck('specifichide', 'warn', 'exception iframe did not become ready', {});
+      setCheck('elemhide', 'warn', 'exception iframe did not become ready', {});
+      return;
+    }
+    const childDoc = loaded.value;
+    await sleep(250);
+
+    const mainInfo = inspect(document);
+    const mainSpecificHidden = isHidden(document, mainSpecific);
+    const childInfo = inspectChildDecoys(childDoc);
+    const childSpecific = childDoc.getElementById('child-specific');
+    const childSpecificHidden = isHidden(childDoc, childSpecific);
+    const jsState = readJsState(window);
+
+    const signature = {
+      mainGenericHidden: mainInfo.hidden,
+      mainGenericTotal: mainInfo.total,
+      mainSpecificHidden: mainSpecificHidden,
+      mainControlVisible: mainInfo.controlVisible,
+      childGenericHidden: childInfo.hidden,
+      childGenericTotal: childInfo.total,
+      childSpecificHidden: childSpecificHidden,
+      childControlVisible: childInfo.controlVisible
+    };
+
+    if (!state.evidence) {
+      const details = 'no filtering evidence — cannot judge';
+      setCheck('generichide', 'warn', details, signature);
+      setCheck('specifichide', 'warn', details, signature);
+      setCheck('elemhide', 'warn', details, signature);
+      return;
+    }
+
+    function matchesMain(expectedGeneric, expectedSpecific) {
+      const okGeneric = expectedGeneric === 'zero' ? mainInfo.hidden === 0 : mainInfo.hidden > 0;
+      const okSpecific = expectedSpecific === 'hidden' ? mainSpecificHidden : !mainSpecificHidden;
+      return okGeneric && okSpecific && mainInfo.controlVisible;
+    }
+    function matchesChild(expectedGeneric, expectedSpecific) {
+      const okGeneric = expectedGeneric === 'zero' ? childInfo.hidden === 0 : childInfo.hidden > 0;
+      const okSpecific = expectedSpecific === 'hidden' ? childSpecificHidden : !childSpecificHidden;
+      return okGeneric && okSpecific && childInfo.controlVisible;
+    }
+    function evaluateException(id, expectedGeneric, expectedSpecific, ruleText, expectedText, requiresSeen) {
+      const mainMatch = matchesMain(expectedGeneric, expectedSpecific);
+      const childMatch = matchesChild(expectedGeneric, expectedSpecific);
+      const seenOk = !requiresSeen || state.specificRuleSeen;
+      let status;
+      let note;
+      if (mainMatch && !childMatch) {
+        status = 'fail';
+        note = 'main frame matches expected signature, but iframe does not (' + expectedText + ')';
+      } else if (mainMatch && childMatch && seenOk) {
+        status = 'pass';
+        note = 'expected signature: ' + expectedText;
+      } else if (mainMatch && childMatch && !seenOk) {
+        status = 'warn';
+        note = 'signature matches, but the specific rule was never observed active. First reload with only ' + state.host
+          + '##.specific-decoy (no exception), then add the exception and reload again';
+      } else {
+        status = 'warn';
+        note = 'rule not active / different state: ' + describeMainRuleState(mainInfo, mainSpecificHidden, jsState)
+          + '. Expected ' + expectedText + ' — add: ' + ruleText;
+      }
+      const details = 'main: generic ' + mainInfo.hidden + '/' + mainInfo.total
+        + ', specific ' + (mainSpecificHidden ? 'hidden' : 'visible')
+        + ' | iframe: generic ' + childInfo.hidden + '/' + childInfo.total
+        + ', specific ' + (childSpecificHidden ? 'hidden' : 'visible')
+        + ' | specific rule seen active: ' + (state.specificRuleSeen ? 'yes' : 'no')
+        + ' — ' + note;
+      setCheck(id, status, details, signature);
+    }
+
+    evaluateException('generichide', 'zero', 'hidden',
+      '@@||' + state.host + '^$generichide', 'generic visible + specific hidden', false);
+    evaluateException('specifichide', 'some', 'visible',
+      '@@||' + state.host + '^$specifichide', 'generic hidden + specific visible', true);
+    evaluateException('elemhide', 'zero', 'visible',
+      '@@||' + state.host + '^$elemhide', 'generic visible + specific visible', true);
+  }
+
+  // ---------------------------------------------------------------------
+  // URL-dependent $path rule in iframe A -> B -> A
+  // ---------------------------------------------------------------------
+  async function runPathRule() {
+    setCheck('path-url', 'running', 'Loading iframe path-a…');
+    const iframe = addTile('frame-path', 'URL-dependent $path iframe — A → B → A');
+    iframe.src = frameUrl({ frame: 'path-a' });
+
+    const readyA = await waitChild(iframe, 'path-a', 5000);
+    if (!readyA.ok) {
+      setCheck('path-url', 'warn', 'path-a iframe did not become ready', {});
+      return;
+    }
+    let doc = readyA.value;
+    const hiddenA = waitFor(() => {
+      const info = inspectChildDecoys(doc);
+      return info.total > 0 && info.controlVisible ? info : false;
+    }, 2500, 50);
+    await hiddenA;
+    const instA = doc.defaultView.__frameInstance;
+    await sleep(150);
+    const aHidden = isHidden(doc, doc.querySelector('.url-path-decoy'));
+    const infoA = inspectChildDecoys(doc);
+
+    if (!state.evidence) {
+      setCheck('path-url', 'warn', 'no filtering evidence — cannot judge', { aHidden: aHidden });
+      return;
+    }
+    if (!aHidden) {
+      setCheck('path-url', 'warn',
+        'requires user rule [$path=/frame=path-a/]' + state.host + '##.url-path-decoy — decoy visible in path-a',
+        { aHidden: false, infoA: infoA });
+      return;
+    }
+
+    // Navigate A -> B
+    iframe.src = frameUrl({ frame: 'path-b' });
+    const readyB = await waitFor(() => {
+      try {
+        const d = iframe.contentDocument;
+        if (!d || !d.documentElement || d.documentElement.getAttribute('data-frame-ready') !== '1') return null;
+        if (childRole(d) !== 'path-b') return null;
+        return d;
+      } catch (e) { return null; }
+    }, 5000, 50);
+    if (!readyB.ok) {
+      setCheck('path-url', 'fail', 'path-b iframe did not load within 5 s', { aHidden: aHidden });
+      return;
+    }
+    const docB = readyB.value;
+    await waitFor(() => inspectChildDecoys(docB).total > 0, 2500, 50);
+    await sleep(200);
+    const bHidden = isHidden(docB, docB.querySelector('.url-path-decoy'));
+    const infoB = inspectChildDecoys(docB);
+
+    // Navigate back B -> A
+    iframe.src = frameUrl({ frame: 'path-a' });
+    const readyA2 = await waitFor(() => {
+      try {
+        const d = iframe.contentDocument;
+        if (!d || !d.documentElement || d.documentElement.getAttribute('data-frame-ready') !== '1') return null;
+        if (childRole(d) !== 'path-a') return null;
+        if (d.defaultView.__frameInstance === instA) return null;
+        return d;
+      } catch (e) { return null; }
+    }, 5000, 50);
+    if (!readyA2.ok) {
+      setCheck('path-url', 'fail', 'path-a iframe did not reload within 5 s', { aHidden: aHidden, bHidden: bHidden });
+      return;
+    }
+    const docA2 = readyA2.value;
+    await waitFor(() => inspectChildDecoys(docA2).total > 0, 2500, 50);
+    await sleep(200);
+    const a2Hidden = isHidden(docA2, docA2.querySelector('.url-path-decoy'));
+
+    let status;
+    let note;
+    if (!bHidden && a2Hidden) {
+      status = 'pass';
+      note = 'path-a hidden → path-b visible → path-a hidden';
+    } else if (bHidden) {
+      status = 'fail';
+      note = '$path rule still hides decoy in path-b (rule not removed after navigation)';
+    } else {
+      status = 'fail';
+      note = '$path rule did not hide decoy again when returning to path-a';
+    }
+    const details = 'A: ' + (aHidden ? 'hidden' : 'visible')
+      + ' · B: ' + (bHidden ? 'hidden' : 'visible')
+      + ' · A again: ' + (a2Hidden ? 'hidden' : 'visible')
+      + ' · iframe generic hidden ' + infoB.hidden + '/' + infoB.total
+      + ' — ' + note;
+    setCheck('path-url', status, details, {
+      aHidden: aHidden,
+      bHidden: bHidden,
+      a2Hidden: a2Hidden,
+      infoA: infoA,
+      infoB: infoB
+    });
+  }
+
+  // ---------------------------------------------------------------------
+  // SPA pushState persistence + optional $path rule
+  // ---------------------------------------------------------------------
+  async function runSpaRule() {
+    setCheck('spa', 'running', 'Loading SPA iframe…');
+    const iframe = addTile('frame-spa-rule', 'SPA pushState iframe — existing/new decoys + optional $path decoy');
+    iframe.src = frameUrl({ frame: 'spa-rule' });
+    const ready = await waitChild(iframe, 'spa-rule', 5000);
+    if (!ready.ok) {
+      setCheck('spa', 'warn', 'SPA iframe did not become ready', {});
+      setCheck('spa-path', 'warn', 'SPA iframe did not become ready', {});
+      return;
+    }
+    const doc = ready.value;
+    await waitChildHidden(doc, state.genericExpectedIds, 2500);
+    const done = await waitFor(() => {
+      try {
+        if (doc.documentElement.getAttribute('data-spa-done') !== '1') return null;
+        return doc;
+      } catch (e) { return null; }
+    }, 5000, 100);
+    if (!done.ok) {
+      setCheck('spa', 'fail', 'SPA iframe did not finish pushState and new decoys', {});
+      setCheck('spa-path', 'warn', 'SPA iframe did not finish', {});
+      return;
+    }
+    await sleep(250);
+
+    const info = inspectChildDecoys(doc);
+    const hiddenIds = new Set(info.items.filter((i) => i.hidden).map((i) => i.id));
+    let expectedMissing = [];
+    if (state.genericExpectedIds.length) {
+      expectedMissing = state.genericExpectedIds.filter((id) => !hiddenIds.has(id));
+    }
+    const newSpaHidden = hiddenIds.has('spa-new');
+    const controlVisible = info.controlVisible;
+    const spaPathDecoy = doc.querySelector('.spa-path-decoy');
+    const spaPathHidden = isHidden(doc, spaPathDecoy);
+
+    let status;
+    let note;
+    if (!state.evidence) {
+      status = 'warn';
+      note = 'no filtering evidence — cannot judge';
+    } else if (!state.genericExpectedIds.length) {
+      status = 'warn';
+      note = 'generic hiding not active (exception rule active?) — remove exceptions for SPA test';
+    } else if (!expectedMissing.length && newSpaHidden && controlVisible) {
+      status = 'pass';
+      note = 'existing and new generic decoys hidden after pushState';
+    } else {
+      status = 'fail';
+      const parts = [];
+      if (expectedMissing.length) parts.push('existing not hidden: ' + expectedMissing.join(', '));
+      if (!newSpaHidden) parts.push('new decoy not hidden after pushState');
+      if (!controlVisible) parts.push('control hidden');
+      note = parts.join('; ');
+    }
+    const details = 'URL: ' + (doc.defaultView.location.search || '(none)')
+      + ' · existing missing: ' + (expectedMissing.length ? expectedMissing.join(', ') : 'none')
+      + ' · new decoy: ' + (newSpaHidden ? 'hidden' : 'visible')
+      + ' · control: ' + (controlVisible ? 'visible' : 'HIDDEN')
+      + ' — ' + note;
+    setCheck('spa', status, details, {
+      url: doc.defaultView.location.search,
+      hiddenIds: Array.from(hiddenIds),
+      existingMissing: expectedMissing,
+      newSpaHidden: newSpaHidden,
+      controlVisible: controlVisible,
+      items: info.items
+    });
+
+    let spaPathStatus;
+    let spaPathNote;
+    if (!state.evidence) {
+      spaPathStatus = 'warn';
+      spaPathNote = 'no filtering evidence — cannot judge';
+    } else if (spaPathHidden) {
+      spaPathStatus = 'pass';
+      spaPathNote = '$path rule applied after pushState';
+    } else {
+      spaPathStatus = 'warn';
+      spaPathNote = 'requires optional user rule [$path=/spa=on/]' + state.host + '##.spa-path-decoy, or $path was not re-evaluated after pushState';
+    }
+    setCheck('spa-path', spaPathStatus,
+      'hidden: ' + (spaPathHidden ? 'yes' : 'no') + ' — ' + spaPathNote,
+      { spaPathHidden: spaPathHidden, url: doc.defaultView.location.search });
+  }
+
+  // ---------------------------------------------------------------------
+  // Rules text, verdict, run
+  // ---------------------------------------------------------------------
+  function renderRules() {
+    const host = state.host;
+    $('host-label').textContent = host;
+    $('rule-js').textContent = [
+      host + '#%#window.__agAdvJsHits = (window.__agAdvJsHits || 0) + 1; window.__agAdvJsMarker = \'js-injection-applied\';',
+      host + '#%#//scriptlet(\'set-constant\', \'__agAdvScriptlet\', \'scriptlet-ok\')'
+    ].join('\n');
+    $('rule-exc').textContent = [
+      host + '##.specific-decoy',
+      '! add ONE exception line at a time:',
+      '@@||' + host + '^$generichide',
+      '@@||' + host + '^$specifichide',
+      '@@||' + host + '^$elemhide'
+    ].join('\n');
+    $('rule-path').textContent = '[$path=/frame=path-a/]' + host + '##.url-path-decoy';
+    $('rule-spa').textContent = '[$path=/spa=on/]' + host + '##.spa-path-decoy';
+  }
+
+  function computeVerdict() {
+    if (!state.evidence) {
+      return {
+        tone: 'warn', label: 'Cannot verify',
+        title: 'No filtering evidence on this page',
+        hint: 'Enable AdGuard Base and add the temporary user rules above, then reload and run checks. Checks will not report a false Pass without evidence that filtering is active.'
+      };
+    }
+    if (state.errors.length) {
+      return {
+        tone: 'err', label: 'Page errors',
+        title: state.errors.length + ' page error(s) recorded',
+        hint: state.errors.slice(0, 3).map((e) => e.message).join(' | ')
+      };
+    }
+    const defs = CHECK_DEFS.filter((c) => c.id !== 'evidence');
+    const failed = defs.filter((c) => state.checks[c.id] && state.checks[c.id].status === 'fail').map((c) => c.title);
+    if (failed.length) {
+      return {
+        tone: 'err', label: 'Issue detected',
+        title: failed.length + ' check(s) failed',
+        hint: 'Failed: ' + failed.join(', ') + '. Review details above.'
+      };
+    }
+    const userRuleIds = ['js-main', 'js-iframe', 'generichide', 'specifichide', 'elemhide', 'path-url', 'spa-path'];
+    const passed = defs.filter((c) => state.checks[c.id] && state.checks[c.id].status === 'pass').length;
+    const passedUser = userRuleIds.filter((id) => state.checks[id] && state.checks[id].status === 'pass').length;
+    const warned = defs.filter((c) => state.checks[c.id] && state.checks[c.id].status === 'warn').length;
+    if (!passedUser) {
+      return {
+        tone: 'warn', label: 'Waiting for rules',
+        title: 'No user-rule checks passed yet',
+        hint: 'Add the temporary user rules at the top, reload, and run checks. Checks needing a rule show Warning until the rule is active.'
+      };
+    }
+    if (warned) {
+      return {
+        tone: 'ok', label: 'Rules verified',
+        title: passed + ' check(s) passed, ' + warned + ' need a user rule / different state',
+        hint: 'Only the configured rule scenario passes at a time; other user-rule checks remain warnings.'
+      };
+    }
+    return {
+      tone: 'ok', label: 'All checks passed',
+      title: 'All user-rule checks passed',
+      hint: 'JavaScript injection, scriptlet, cosmetic exceptions, URL-dependent $path rules and SPA navigation behave as expected.'
+    };
+  }
+
+  function applyVerdict(verdict) {
+    const badge = $('verdict-badge');
+    badge.className = 'badge ' + verdict.tone;
+    badge.textContent = verdict.label;
+    $('verdict-title').textContent = verdict.title;
+    $('verdict-hint').textContent = verdict.hint;
+  }
+
+  function buildReport() {
+    const copy = JSON.parse(JSON.stringify(state.raw || {}));
+    copy.verdict = computeVerdict();
+    copy.checks = {};
+    for (const def of CHECK_DEFS) copy.checks[def.id] = state.checks[def.id] || null;
+    copy.pageErrors = state.errors;
+    return copy;
+  }
+
+  async function runAll() {
+    if (state.running) return;
+    state.running = true;
+    const token = ++state.runToken;
+    const btn = $('run-btn');
+    btn.disabled = true;
+    btn.textContent = 'Running…';
+    setProgress('Starting checks…');
+    $('last-checked').textContent = '';
+    $('copy-status').textContent = '';
+    $('copy-status').className = 'status';
+
+    cleanupFrames();
+    state.checks = {};
+    for (const def of CHECK_DEFS) state.checks[def.id] = { status: 'pending', details: '—' };
+    state.genericExpectedIds = [];
+    state.evidence = false;
+    state.raw = {
+      startedAt: nowIso(),
+      url: location.href,
+      host: state.host,
+      protocol: location.protocol,
+      userAgent: navigator.userAgent,
+      engine: detectEngine(),
+      scenarios: {}
+    };
+    $('baseline-warning').classList.add('hidden');
+    $('baseline-warning').innerHTML = '';
+    renderChecks();
+    renderRaw();
+    applyVerdict({ tone: 'off', label: 'Running…', title: 'Running user-rule checks', hint: 'Checking baseline and user-rule effects…' });
+
+    try {
+      setProgress('Checking filtering evidence…');
+      await runEvidence();
+      if (token !== state.runToken) return;
+
+      setProgress('Checking JS injection and scriptlet markers…');
+      await runJsChecks();
+      if (token !== state.runToken) return;
+
+      setProgress('Checking $generichide / $specifichide / $elemhide…');
+      await runExceptions();
+      if (token !== state.runToken) return;
+
+      setProgress('Checking URL-dependent $path rule in iframe A→B…');
+      await runPathRule();
+      if (token !== state.runToken) return;
+
+      setProgress('Checking SPA pushState…');
+      await runSpaRule();
+      if (token !== state.runToken) return;
+
+      const verdict = computeVerdict();
+      applyVerdict(verdict);
+      state.raw.finishedAt = nowIso();
+      state.raw.verdict = verdict;
+      renderRaw();
+      setProgress(verdict.title, verdict.tone === 'err' ? 'err' : (verdict.tone === 'ok' ? 'ok' : ''));
+      $('last-checked').textContent = 'Checked at ' + new Date().toLocaleTimeString();
+    } catch (e) {
+      setProgress('Check run failed: ' + (e && e.message ? e.message : e), 'err');
+      applyVerdict({ tone: 'err', label: 'Run failed', title: 'The check script threw an error', hint: String(e && e.message ? e.message : e) });
+    } finally {
+      state.running = false;
+      btn.disabled = false;
+      btn.textContent = 'Run checks';
+    }
+  }
+
+  async function copyText(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch (e) {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        const ok = document.execCommand('copy');
+        ta.remove();
+        return ok;
+      } catch (e2) { return false; }
+    }
+  }
+
+  renderRules();
+  buildDecoys(mainDecoys);
+
+  if (!/^https?:$/.test(location.protocol)) $('protocol-warning').classList.remove('hidden');
+  if (detectEngine() !== 'firefox') {
+    const note = $('engine-note');
+    note.classList.remove('hidden');
+    note.innerHTML = '<b>Not Firefox.</b> These user-rule checks run in other browsers too, but the frame document deduplication and Firefox MV2 applyJs/background paths are tested best in Firefox MV2.';
+  }
+
+  window.addEventListener('error', (event) => {
+    state.errors.push({ at: nowIso(), message: event.message || String(event.error || 'unknown error') });
+  });
+  window.addEventListener('unhandledrejection', (event) => {
+    state.errors.push({ at: nowIso(), message: 'unhandledrejection: ' + String(event.reason && event.reason.message ? event.reason.message : event.reason) });
+  });
+
+  document.addEventListener('click', async (event) => {
+    const btn = event.target && event.target.closest ? event.target.closest('[data-copy-rule]') : null;
+    if (!btn) return;
+    const target = document.getElementById(btn.getAttribute('data-copy-rule'));
+    if (!target) return;
+    const ok = await copyText(target.textContent);
+    const old = btn.textContent;
+    btn.textContent = ok ? 'Copied ✓' : 'Copy failed';
+    setTimeout(() => { btn.textContent = old; }, 1500);
+  });
+
+  $('run-btn').addEventListener('click', runAll);
+  $('copy-btn').addEventListener('click', async () => {
+    const status = $('copy-status');
+    const ok = await copyText(JSON.stringify(buildReport(), null, 2));
+    status.textContent = ok ? 'Copied ✓' : 'Clipboard blocked — select and copy from the raw results.';
+    status.className = 'status ' + (ok ? 'ok' : 'err');
+    setTimeout(() => { status.textContent = ''; status.className = 'status'; }, 2500);
+  });
+
+  renderChecks();
+  runAll();
+})();
+</script>
+</body>
+</html>

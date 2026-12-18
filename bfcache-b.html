@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>BFCache check — Page B</title>
+<style>
+  :root {
+    --bg: #f4f6f9; --card: #ffffff; --border: #e3e8ef; --text: #1c2430; --muted: #5b6673;
+    --accent: #2563eb;
+    --ok-bg: #e6f6ec; --ok-fg: #0f7a3d;
+    --off-bg: #eef1f5; --off-fg: #5b6673;
+    --warn-bg: #fdf3e3; --warn-fg: #a15c07;
+    --err-bg: #fdeaea; --err-fg: #b42318;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 24px 16px 48px;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    background: var(--bg); color: var(--text); line-height: 1.5;
+  }
+  .container { max-width: 860px; margin: 0 auto; }
+  h1 { margin: 0 0 4px; font-size: 1.55rem; }
+  p { margin: 0 0 10px; }
+  .sub { color: var(--muted); font-size: 0.9rem; }
+  .card {
+    background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+    padding: 18px 20px; margin: 0 0 16px; box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04);
+  }
+  .card h2 { margin: 0 0 6px; font-size: 1.05rem; }
+  .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .badge {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 4px 10px; border-radius: 999px; font-size: 0.82rem; font-weight: 600; white-space: nowrap;
+  }
+  .badge::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+  .badge.ok  { background: var(--ok-bg);  color: var(--ok-fg); }
+  .badge.off { background: var(--off-bg); color: var(--off-fg); }
+  .badge.warn{ background: var(--warn-bg); color: var(--warn-fg); }
+  .badge.err { background: var(--err-bg); color: var(--err-fg); }
+  a, button {
+    display: inline-block; font: inherit; font-size: 0.9rem; font-weight: 600;
+    color: #fff; background: var(--accent); text-decoration: none;
+    border: 0; border-radius: 8px; padding: 9px 16px; cursor: pointer;
+  }
+  button.ghost, a.ghost {
+    color: var(--text); background: transparent; border: 1px solid var(--border); font-weight: 500;
+  }
+  .decoy {
+    border: 1px dashed #93c5fd; background: #eff6ff; color: #1d4ed8;
+    border-radius: 6px; padding: 4px 8px; margin: 4px 0; font-size: 12px;
+    line-height: 1.35; min-height: 22px;
+  }
+  .control {
+    border: 1px solid #86efac; background: #f0fdf4; color: #166534;
+    border-radius: 6px; padding: 5px 8px; margin: 6px 0; font-size: 12px;
+  }
+  ul { margin: 8px 0 0; padding-left: 20px; font-size: 0.86rem; }
+  ul li { margin-bottom: 7px; }
+  code { font-family: ui-monospace, "Cascadia Code", Consolas, Menlo, monospace; font-size: 0.85em; }
+  pre {
+    background: #10151d; color: #d8e0ea; border-radius: 10px; padding: 12px 14px;
+    font-size: 0.76rem; overflow-x: auto; margin: 10px 0 0;
+  }
+  .note { color: var(--muted); font-size: 0.8rem; margin-top: 8px; }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>BFCache check — Page B</h1>
+  <p class="sub">Press browser Back or the button below to return to page A. Page A must show <code>pageshow.persisted = true</code> and its decoys (including the new one) hidden.</p>
+
+  <section class="card">
+    <h2>Page state</h2>
+    <div class="row">
+      <span id="persisted-badge" class="badge off">waiting for pageshow…</span>
+      <span id="check-badge" class="badge off">checking decoys…</span>
+    </div>
+    <p id="persisted-reason" class="note"></p>
+    <p id="check-details" class="note"></p>
+    <div class="row" style="margin-top:12px">
+      <button id="back-btn" type="button">Go back (history.back())</button>
+      <a class="ghost" href="bfcache-a.html">Open page A again</a>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Decoys on page B</h2>
+    <p class="sub">These also check that hiding works on page B and if returning here through Back (B may also be restored from BFCache).</p>
+    <div id="decoys">
+      <ins class="adsbygoogle decoy" data-decoy="adsbygoogle" data-ad-slot="1234567890" data-ad-client="ca-pub-1234567890123456">AD DECOY — ins.adsbygoogle[data-ad-slot]</ins>
+      <div class="ad-slot decoy" data-decoy="ad-slot">AD DECOY — div.ad-slot</div>
+      <div class="ad-wrapper decoy" data-decoy="ad-wrapper">AD DECOY — div.ad-wrapper</div>
+      <div class="textad decoy" data-decoy="textad">AD DECOY — div.textad</div>
+      <div class="ad-rect decoy" data-decoy="ad-rect">AD DECOY — div.ad-rect</div>
+      <div class="ads-rect decoy" data-decoy="ads-rect">AD DECOY — div.ads-rect</div>
+      <div class="ad-lb decoy" data-decoy="ad-lb">AD DECOY — div.ad-lb</div>
+      <div class="ad-space decoy" data-decoy="ad-space">AD DECOY — div.ad-space</div>
+      <div class="video-info">
+        <div class="video-link decoy" data-decoy="ext-css-video-link">
+          <b><a href="https://example.com/" target="_blank" rel="sponsored">AD DECOY — extended CSS :has()</a></b>
+        </div>
+      </div>
+      <div id="new-decoy-slot"></div>
+    </div>
+    <div id="control" class="control" data-control="1">Control content — must stay visible.</div>
+    <details>
+      <summary>Raw state (JSON)</summary>
+      <pre id="state-json">—</pre>
+    </details>
+  </section>
+
+  <section class="card">
+    <h2>Manual checks for BFCache / background</h2>
+    <ul>
+      <li>After returning to page A, <code>pageshow.persisted</code> should be <code>true</code> and page A should report all decoys hidden.</li>
+      <li>Watch <code>about:processes</code> for the Extensions process after Back: no CPU spike or duplicated keep-alive heartbeat activity.</li>
+      <li>In the extension background console (<code>about:debugging</code> → AdGuard → Inspect → Console), there should be no flood of keep-alive / <code>ConnectionHandler</code> errors and no repeated <code>[ext.Engine.start]</code> entries after BFCache restore.</li>
+    </ul>
+  </section>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  const $ = (id) => document.getElementById(id);
+
+  function inspect() {
+    const items = Array.from(document.querySelectorAll('[data-decoy]')).map((el) => {
+      const cs = getComputedStyle(el);
+      const hidden = cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity || '1') === 0;
+      return { id: el.getAttribute('data-decoy'), hidden: hidden, display: cs.display, visibility: cs.visibility };
+    });
+    const control = document.querySelector('[data-control]');
+    let controlVisible = false;
+    if (control) {
+      const cs = getComputedStyle(control);
+      controlVisible = cs.display !== 'none' && cs.visibility !== 'hidden'
+        && parseFloat(cs.opacity || '1') !== 0 && control.getClientRects().length > 0;
+    }
+    return {
+      total: items.length,
+      hidden: items.filter((i) => i.hidden).length,
+      items: items,
+      controlVisible: controlVisible
+    };
+  }
+
+  function navType() {
+    try {
+      const n = performance.getEntriesByType('navigation')[0];
+      return n ? n.type : 'n/a';
+    } catch (e) { return 'n/a'; }
+  }
+
+  function addAfterPageshowDecoy() {
+    if (document.querySelector('[data-decoy="after-pageshow"]')) return;
+    const d = document.createElement('div');
+    d.className = 'ad-slot decoy';
+    d.setAttribute('data-decoy', 'after-pageshow');
+    d.textContent = 'AD DECOY — added on pageshow (new node)';
+    $('new-decoy-slot').appendChild(d);
+  }
+
+  async function runCheck(persisted, reason) {
+    addAfterPageshowDecoy();
+    const start = performance.now();
+    let info = inspect();
+    while (performance.now() - start < 2000) {
+      info = inspect();
+      if (info.total > 0 && info.hidden === info.total && info.controlVisible) break;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    info = inspect();
+    const ok = info.total > 0 && info.hidden === info.total && info.controlVisible;
+    const badge = $('check-badge');
+    badge.className = 'badge ' + (ok ? 'ok' : 'warn');
+    badge.textContent = ok ? 'All decoys hidden' : (info.hidden === 0 ? 'No hiding (inactive baseline?)' : info.hidden + '/' + info.total + ' hidden');
+    $('check-details').textContent = info.hidden + '/' + info.total + ' decoys hidden · control '
+      + (info.controlVisible ? 'visible' : 'HIDDEN')
+      + ' · navigation type: ' + navType();
+    window.__bfcacheState = {
+      page: 'B',
+      persisted: persisted,
+      reason: reason,
+      navigationType: navType(),
+      hidden: info.hidden,
+      total: info.total,
+      controlVisible: info.controlVisible,
+      items: info.items,
+      at: new Date().toISOString()
+    };
+    $('state-json').textContent = JSON.stringify(window.__bfcacheState, null, 2);
+  }
+
+  window.addEventListener('pageshow', function (event) {
+    const persisted = !!event.persisted;
+    const badge = $('persisted-badge');
+    badge.className = 'badge ' + (persisted ? 'ok' : 'off');
+    badge.textContent = 'pageshow.persisted = ' + persisted;
+    $('persisted-reason').textContent = (persisted
+      ? 'Restored from Back/Forward cache — script state was preserved.'
+      : 'Loaded normally (not restored from BFCache).')
+      + ' · navigation type: ' + navType();
+    setTimeout(() => runCheck(persisted, 'pageshow'), 120);
+  });
+
+  $('back-btn').addEventListener('click', function () {
+    if (history.length > 1) {
+      history.back();
+    } else {
+      location.href = 'bfcache-a.html';
+    }
+  });
+})();
+</script>
+</body>
+</html>
