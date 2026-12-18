@@ -265,16 +265,16 @@
     }
   ];
 
-  // Cross-origin candidates. jsDelivr serves this path as text/plain, so a
-  // working HTML CDN mirror is tried as a fallback if no report arrives.
+  // Cross-origin candidates. raw.githack.com serves HTML with text/html;
+  // jsDelivr can serve this path as text/plain and is kept as a fallback.
   const CROSS_ORIGIN_CANDIDATES = [
-    {
-      name: 'cdn.jsdelivr.net',
-      url: 'https://cdn.jsdelivr.net/gh/dmitriivqa39/forfiltertest@main/iframe.html?frame=cross-origin&v='
-    },
     {
       name: 'raw.githack.com',
       url: 'https://raw.githack.com/dmitriivqa39/forfiltertest/8137575/iframe.html?frame=cross-origin&v='
+    },
+    {
+      name: 'cdn.jsdelivr.net',
+      url: 'https://cdn.jsdelivr.net/gh/dmitriivqa39/forfiltertest@main/iframe.html?frame=cross-origin&v='
     }
   ];
 

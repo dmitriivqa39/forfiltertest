@@ -83,4 +83,4 @@ Open the extension **Filtering log** and verify iframe subdocument requests are 
 
 ## Cross-origin note
 
-`iframe-advanced.html` loads a copy of `iframe.html?frame=cross-origin` from a public CDN. It tries `cdn.jsdelivr.net` first and falls back to `raw.githack.com` if no `postMessage` report arrives (jsDelivr can serve HTML as `text/plain`). If both are blocked by the network or CSP, the cross-origin check reports a warning.
+`iframe-advanced.html` loads a copy of `iframe.html?frame=cross-origin` from a public CDN (`raw.githack.com`, with `cdn.jsdelivr.net` as a fallback; jsDelivr can serve HTML as `text/plain`, so it may not execute). If no `postMessage` report arrives from either mirror because of network or CSP blocks, the cross-origin check reports a warning.
