@@ -224,14 +224,8 @@
   <header>
     <h1>AdGuard iframe cosmetic filtering check</h1>
     <p>
-      Verifies that element hiding inside iframes still works with the Firefox MV2 fix from
-      <b>AdGuardBrowserExtension PR #325</b> and <b>ext-tsurlfilter PR #296</b> — including
-      frames removed during load and many completed requests.
-    </p>
-    <p class="links">
-      <a href="https://github.com/AdGuardSoftwareLimited/browser-extension/pull/325" target="_blank" rel="noopener">browser-extension#325</a>
-      ·
-      <a href="https://github.com/AdGuardSoftwareLimited/ext-tsurlfilter/pull/296" target="_blank" rel="noopener">ext-tsurlfilter#296</a>
+      Verifies that element hiding inside iframes works in Firefox MV2 — including frames removed
+      during load and many completed requests.
     </p>
   </header>
 
@@ -325,7 +319,7 @@
 
   <section class="card">
     <h2>Manual checks for Firefox MV2</h2>
-    <p class="sub">These parts of the PR affect the background process and Firefox event page, so they cannot be measured from page JavaScript.</p>
+    <p class="sub">These behaviors affect the background process and Firefox event page, so they cannot be measured from page JavaScript.</p>
     <ul class="manual">
       <li>
         Open <b><code>about:processes</code></b> while the <b>Removed frames (churn)</b> and
@@ -1588,8 +1582,8 @@
   if (detectEngine() !== 'firefox') {
     const note = $('engine-note');
     note.classList.remove('hidden');
-    note.innerHTML = '<b>Not Firefox.</b> This page targets the Firefox MV2 fix in PR #325 / ext-tsurlfilter #296. '
-      + 'The iframe element-hiding checks still work in this browser, but the removed-frame retry and request-completion CPU paths described in the PR are Firefox MV2-specific.';
+    note.innerHTML = '<b>Not Firefox.</b> This page targets Firefox MV2. '
+      + 'The iframe element-hiding checks still work in this browser, but the removed-frame retry and request-completion CPU paths being checked are Firefox MV2-specific.';
   }
 
   window.addEventListener('error', (event) => {
